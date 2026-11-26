@@ -32,7 +32,7 @@ body.vc-catalog-open{overflow:visible}
 #app .vc-cover b{font-size:16px!important;line-height:1.5!important;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;letter-spacing:0!important}
 #app .vc-cover small{font-size:9px}.vc-detail-cover b{font-size:14px!important}.vc-book-info h3{overflow-wrap:anywhere}
 #app .reader{font-size:var(--reader-font)!important;line-height:var(--reader-leading)!important}.reader p{margin:0 0 1em}.vc-quote-text{font-size:var(--reader-font);line-height:var(--reader-leading)}
-#app .vc-main[data-page=annotated] .vc-quote{padding:12px 14px;margin-bottom:8px}.vc-main[data-page=annotated] .vc-quote .vc-row>small{display:none}.vc-main[data-page=annotated] .vc-quote-text{margin:8px 0}
+#app .vc-main[data-page=annotated] .vc-quote{padding:12px 14px;margin-bottom:8px}.vc-main[data-page=annotated] .vc-quote-text{margin:8px 0}
 #app .vc-segment-tools{border-top:1px solid var(--vc-line);margin-top:8px;padding-top:8px;font-size:13px}.vc-segment-tools>summary{min-height:36px;display:flex;align-items:center;cursor:pointer}.vc-segment-tools[open]{display:block}
 #app .vc-main[data-page=raw],#app .vc-main[data-page=annotated]{background:#fcfaf5;color:#20251f;--vc-bg:#fcfaf5;--vc-panel:#fff;--vc-ink:#20251f;--vc-line:#dddcd3;--vc-sub:#62685e}
 #app .vc-main[data-page=raw],#app .vc-main[data-page=annotated]{min-height:100vh}.vc-reader-toolbar{justify-content:flex-end;margin:0 0 12px}

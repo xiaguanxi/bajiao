@@ -399,7 +399,8 @@ body.vc-catalog-open{overflow:hidden}
 #app .vc-main[data-page=annotated]{--vc-ink:var(--vc-text);color:var(--vc-text)}
 #app .vc-main[data-page=annotated] .vc-quote>.vc-row{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin:0 0 4px;padding-right:40px;align-items:center;justify-content:flex-start}
 #app .vc-main[data-page=annotated] .vc-quote>.vc-row>.vc-link{flex:0 0 auto;max-width:100%;min-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#app .vc-main[data-page=annotated] .vc-quote>.vc-row>small{flex:1 0 100%;order:3;min-width:0;line-height:1.6;overflow-wrap:anywhere}
+#app .vc-main[data-page=annotated] .vc-quote>.vc-row>small{display:block;flex:1 0 100%;order:3;min-width:0;font-size:12px;color:var(--vc-sub);line-height:1.5;overflow-wrap:anywhere}
+#app .vc-main[data-page=annotated] .vc-quote>.vc-row>small:empty{display:none}
 #app .vc-main[data-page=annotated] .vc-quote.vc-production-issue{border-color:#d9a8a4;background:#fff6f5}
 #app .vc-task-card-actions [data-act^="task"]{width:auto;min-width:44px;white-space:nowrap}
 #app .vc-main[data-page=annotated] .vc-quote .vc-tag{display:inline-flex;align-items:center;flex:none;box-sizing:border-box;min-height:20px;height:20px;padding:0 6px;font-size:11px;line-height:18px;white-space:nowrap;transition:none;animation:none}

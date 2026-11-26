@@ -104,6 +104,10 @@ public class ProductionService extends Service {
     }
 
     private Notification buildNotification(String title, String message, int progress, int total) {
+        return buildNotification(title, message, progress, total, true);
+    }
+
+    private Notification buildNotification(String title, String message, int progress, int total, boolean ongoing) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         openIntent.putExtra("nav", "tasks_attention");
@@ -118,7 +122,8 @@ public class ProductionService extends Service {
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle(title)
             .setContentText(message)
-            .setOngoing(true)
+            .setOngoing(ongoing)
+            .setAutoCancel(!ongoing)
             .setContentIntent(pi)
             .setOnlyAlertOnce(true);
 
@@ -156,6 +161,23 @@ public class ProductionService extends Service {
         releaseWakeLock();
         stopForeground(true);
         stopSelf();
+    }
+
+    private void handleForegroundTimeout() {
+        productionActive = false;
+        handler.removeCallbacks(renewWakeLock);
+        releaseWakeLock();
+        if (notificationManager != null) {
+            Notification notice = buildNotification("后台制作已暂停", "已达到系统后台时长上限，打开应用即可继续制作", 0, 0, false);
+            notificationManager.notify(NOTIFICATION_ID, notice);
+        }
+        stopForeground(STOP_FOREGROUND_DETACH);
+        stopSelf();
+    }
+
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        handleForegroundTimeout();
     }
 
     @Override

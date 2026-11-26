@@ -23,6 +23,7 @@ import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import org.json.JSONObject;
@@ -75,6 +76,8 @@ public class PlaybackService extends Service {
 
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
+    private PowerManager.WakeLock wakeLock;
+    private long wakeLockRenewAt = 0;
     private boolean resumeOnFocusGain = false;
     private boolean noisyReceiverRegistered = false;
     private static PlaybackService activeService;
@@ -89,9 +92,43 @@ public class PlaybackService extends Service {
     private final Runnable progressRunnable = new Runnable() {
         @Override public void run() {
             saveProgress();
+            syncWakeLock();
             handler.postDelayed(this, 1000);
         }
     };
+
+    private synchronized void syncWakeLock() {
+        boolean need = AppSession.isActive(appSession) && (
+                isPlaybackActive()
+                || segmentStartRunnable != null
+                || (sleepUntil > System.currentTimeMillis() && playWhenPrepared)
+        );
+        if (need) {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bajiao:playback_wakelock");
+                    wakeLock.setReferenceCounted(false);
+                }
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (wakeLock != null && (!wakeLock.isHeld() || now >= wakeLockRenewAt)) {
+                wakeLock.acquire(30 * 60 * 1000L);
+                wakeLockRenewAt = now + 20 * 60 * 1000L;
+            }
+        } else {
+            releaseWakeLock();
+        }
+    }
+
+    private synchronized void releaseWakeLock() {
+        wakeLockRenewAt = 0;
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try {
+                wakeLock.release();
+            } catch (Exception ignored) {}
+        }
+    }
 
     public static void checkpointNow() {
         if (activeService != null) activeService.saveProgress();
@@ -320,6 +357,7 @@ public class PlaybackService extends Service {
                     if (minutes > 0) {
                         handler.postDelayed(sleepRunnable, (long) (minutes * 60000));
                     }
+                    syncWakeLock();
                     break;
             }
         } catch (Exception e) {
@@ -374,6 +412,7 @@ public class PlaybackService extends Service {
         playWhenPrepared = !intent.getBooleanExtra("startPaused", false);
         currentAudioId = id != null ? id : "";
         player = new MediaPlayer();
+        player.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
         player.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -470,6 +509,7 @@ public class PlaybackService extends Service {
                 || !canPlayPrompt(promptGate.audioId)) { cancelPlaybackPrompt(); return; }
         final String token = promptGate.token;
         MediaPlayer notice = new MediaPlayer();
+        notice.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
         promptPlayer = notice;
         notice.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -514,6 +554,7 @@ public class PlaybackService extends Service {
             player.start();
             applyPlaybackSpeed();
             registerNoisyReceiver();
+            syncWakeLock();
             updatePlaybackState();
             updateMetadata();
             updateNotification();
@@ -543,6 +584,7 @@ public class PlaybackService extends Service {
         }
         saveProgress();
         unregisterNoisyReceiver();
+        syncWakeLock();
         updatePlaybackState();
         updateNotification();
     }
@@ -566,6 +608,7 @@ public class PlaybackService extends Service {
         mediaProgress.update(0, 0, 0, false);
         abandonAudioFocus();
         unregisterNoisyReceiver();
+        releaseWakeLock();
         updatePlaybackState();
         if (mediaSession != null) { mediaSession.setMetadata(null);mediaSession.setActive(false); }
         stopForeground(true);
@@ -947,6 +990,7 @@ public class PlaybackService extends Service {
         handler.removeCallbacksAndMessages(null);
         unregisterNoisyReceiver();
         abandonAudioFocus();
+        releaseWakeLock();
         if (player != null) {
             player.release();
             player = null;

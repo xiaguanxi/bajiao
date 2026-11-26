@@ -608,3 +608,34 @@ test('batchEnqueue delegates to enqueue with full task metadata and skips ready 
     assert.equal(t.pauseRequested, false);
   }
 });
+
+test('compactAudioArtifacts removes raw retry leftovers and superseded chapter audio while preserving ready playback', async () => {
+  const deleted = [];
+  const adapter = {
+    ...io(),
+    deleteAudio: async ids => { deleted.push(...ids); return { count: ids.length, freedBytes: ids.length * 1024 * 1024, freedMb: ids.length }; }
+  };
+  const e = new Engine(adapter);
+  const b = await e.addBook('瘦身测试', '第1章 完成\n甲。\n第2章 制作中\n乙。');
+  const [readyCh, activeCh] = b.chapters;
+  readyCh.status = 'ready';
+  readyCh.audio = 'ch1-final.wav';
+  readyCh.originalAudio = 'ch1-old.wav';
+  readyCh.segments = [{ id: 0, text: '甲。', speaker: '旁白', audio: 'seg1-final.wav', originalAudio: 'seg1-old.wav', rawAudioIds: ['seg1-raw1.wav', 'seg1-raw2.wav', 'seg1-final.wav'] }];
+  activeCh.status = 'ready';
+  activeCh.audio = 'ch2-final.wav';
+  activeCh.originalAudio = 'ch2-old.wav';
+  activeCh.segments = [{ id: 0, text: '乙。', speaker: '旁白', audio: 'seg2-final.wav', rawAudioIds: ['seg2-raw.wav'] }];
+  e.state.tasks.push({ id: 't-active', bookId: b.id, chapterId: activeCh.id, status: 'running' });
+
+  const ids = e.collectCompactableAudioIds();
+  assert.deepEqual(ids.sort(), ['ch1-old.wav', 'seg1-old.wav', 'seg1-raw1.wav', 'seg1-raw2.wav']);
+  const res = await e.compactAudioArtifacts();
+  assert.equal(res.deletedCount, 4);
+  assert.equal(readyCh.audio, 'ch1-final.wav', '整章成品保留');
+  assert.equal(readyCh.originalAudio, undefined, '旧版整章音频已清理');
+  assert.equal(readyCh.segments[0].audio, 'seg1-final.wav', '当前单句音频保留');
+  assert.deepEqual(readyCh.segments[0].rawAudioIds, [], '已完成章节的原始/重试残留已清理');
+  assert.equal(activeCh.originalAudio, 'ch2-old.wav', '运行中任务所在章节不被改动');
+  assert.deepEqual(activeCh.segments[0].rawAudioIds, ['seg2-raw.wav']);
+});

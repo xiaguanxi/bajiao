@@ -444,7 +444,7 @@ function syncSpeedUI(speed,previewOnly=false){
 }
 
 function startDesignJob(){if(designJob?.running)return;const description=value('designDescription').trim(),text=value('designText');if(!description){toast('请填写完整声音描述');return;}const job={token:Date.now()+Math.random(),bookId,roleName,description,text,running:true,status:'正在请求 MiMo 生成试听样本'};designJob=job;render();engine.design(description,text).then(async result=>{if(designJob!==job||job.cancelled)return;job.running=false;job.status='样本已完成，等待确认';job.result=result;if(job.roleName){const b=engine.state.books.find(b=>b.id===job.bookId),r=b?.characters.find(r=>r.name===job.roleName);if(r){r.candidate=result;await engine.persist();}}if(page==='design'&&bookId===job.bookId&&roleName===job.roleName){candidate=result;designDirty=value('designDescription').trim()!==job.description||value('designText')!==job.text;}render();}).catch(e=>{if(designJob!==job||job.cancelled)return;job.running=false;job.status='设计失败，可保留草稿重试';job.error=cleanErr(e);render();});}
-const dangerousActions=new Set(['deletevoice','clearchapters','resetchapters','cleargc','clearalllistened','clearexpired','keeponlycurrent','clearallaudio','clearbooklistened','clearbookaudio','archivebook','cancel','clearfinished','remake']);
+const dangerousActions=new Set(['deletevoice','clearchapters','resetchapters','cleargc','compactaudio','clearalllistened','clearexpired','keeponlycurrent','clearallaudio','clearbooklistened','clearbookaudio','archivebook','cancel','clearfinished','remake']);
 async function confirmDestructive(a,x,el,e){
  if(a==='keeponlycurrent'&&!playingBookId){toast('当前没有正在收听的书籍，请先打开并播放一本书');return;}
  resetModalFlags();uxDialog={title:'确认操作范围',html:'<p role="status">正在计算影响范围…</p>',loading:true};render();
@@ -459,6 +459,7 @@ async function confirmDestructive(a,x,el,e){
   if(a==='resetchapters'){title='重置标注与配音';extra='<p>将清除这些章节的角色标注、音频和任务记录。原文保留，需要重新标注与合成。</p>';}
   else extra='<p>原文与标注保留。重新生成音频会再次调用服务。</p>';
   if(a==='cleargc'){title='清理未引用音频';for(const b of engine.state.books)for(const c of b.chapters)if(c.unloaded&&c.segmentCount)await engine.ensureChapter(b.id,c.id);const stats=await device.call('audioStats'),keep=new Set(engine.collectReferencedAudio()),files=Object.entries(stats.fileSizes||{}).filter(([id])=>!keep.has(id));extra=`<p>将释放 ${files.length} 个未引用文件，共 ${(files.reduce((n,[id,bytes])=>n+bytes,0)/1048576).toFixed(2)} MB。</p><p>当前书籍、音色、候选样本和可撤销章节所引用的文件保留。</p>`;}
+  else if(a==='compactaudio'){title='清理冗余中间音频';const activeTask=new Set(engine.state.tasks.filter(t=>['running','queued'].includes(t.status)).map(t=>t.bookId+':'+t.chapterId));for(const b of engine.state.books)for(const c of b.chapters)if(c.unloaded&&c.segmentCount&&c.audio&&!c.audioStale&&c.status==='ready'&&!activeTask.has(b.id+':'+c.id))await engine.ensureChapter(b.id,c.id);const stats=await device.call('audioStats'),ids=engine.collectCompactableAudioIds(),bytes=ids.reduce((n,id)=>n+(stats.fileSizes?.[id]||0),0);extra=`<p>将清理 ${ids.length} 个已完成章节的原始/重试残留与旧版音频，预计释放 ${(bytes/1048576).toFixed(2)} MB。</p><p>整章成品音频与当前单句音频全部保留，不影响听书与单句重做。</p>`;}
   else extra=`<p>${impact.books} 本书 · ${impact.chapters} 个章节，其中 ${impact.audioChapters} 章有音频。</p><p>${impact.files} 个音频文件 · ${(impact.bytes/1048576).toFixed(2)} MB</p>`+extra;
   if(a==='keeponlycurrent')extra='<p>保留《'+E(engine.book(playingBookId).name)+'》。</p>'+extra;
  }
@@ -1016,7 +1017,7 @@ case 'storage':{
         <div class="vc-storage-legend">
           <span><span class="vc-dot listened"></span>已听完缓存 (${listenedMb}MB · ${totalListenedCount}章)</span>
           <span><span class="vc-dot unlistened"></span>待听音频 (${unlistenedMb}MB · ${totalUnlistenedCount}章)</span>
-          <span><span class="vc-dot other"></span>核心/其他数据</span>
+          <span><span class="vc-dot other"></span>分句/中间与样本 (${(Math.max(0,totalBytes-listenedBytes-unlistenedBytes)/1048576).toFixed(1)}MB)</span>
         </div>
       </div>
     </div>
@@ -1049,6 +1050,13 @@ case 'storage':{
           <small style="color:var(--vc-sub);">扫描清理已删除章节遗留的废弃音频缓存</small>
         </div>
         <button class="vc-btn secondary" data-act="cleargc">扫描孤儿文件</button>
+      </div>
+      <div class="vc-action-item">
+        <div class="vc-action-info">
+          <strong>清理冗余中间音频</strong>
+          <small style="color:var(--vc-sub);">清理已完成章节的重试原始录音与旧版成品，保留听书音频与单句</small>
+        </div>
+        <button class="vc-btn secondary" data-act="compactaudio">清理冗余音频</button>
       </div>
       <div class="vc-action-item">
         <div class="vc-action-info">
@@ -1808,6 +1816,7 @@ if(a==='seekseg'){
 }
 if(a==='refreshstorage'){storageStats=await device.call('audioStats');toast('已刷新存储统计');render();return;}
 if(a==='cleargc'){const res=await engine.garbageCollectAudio();storageStats=await device.call('audioStats');toast('清理完成，释放 '+res.deletedCount+' 个孤儿音频');render();return;}
+if(a==='compactaudio'){const res=await engine.compactAudioArtifacts();storageStats=await device.call('audioStats');toast(res.deletedCount?('已清理 '+res.deletedCount+' 个冗余音频，释放 '+res.freedMb+' MB'):'当前没有可清理的冗余中间音频');render();return;}
 if(a==='clearalllistened'){
   const res = await engine.clearAllListened();
   storageStats = await device.call('audioStats');

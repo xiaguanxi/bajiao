@@ -481,6 +481,63 @@ class Engine{
   if(this.io.cleanupAudio)return await this.io.cleanupAudio(keepIds);
   return {deletedCount:0,freedBytes:0,freedMb:0};
  }
+ collectCompactableAudioIds(){
+  const ids=[];
+  const activeTask=new Set(this.state.tasks.filter(t=>['running','queued'].includes(t.status)).map(t=>t.bookId+':'+t.chapterId));
+  for(const file of Object.values(this.state.presetPreviews||{})){
+   for(const id of file?.rawAudioIds||[])if(id&&id!==file.id)ids.push(id);
+  }
+  for(const b of this.state.books){
+   for(const prompt of Object.values(b.playbackPrompts||{})){
+    for(const id of prompt?.file?.rawAudioIds||[])if(id&&id!==prompt.file.id)ids.push(id);
+   }
+   for(const c of b.chapters){
+    if(!c.audio||c.audioStale||c.status!=='ready'||activeTask.has(b.id+':'+c.id))continue;
+    if(c.originalAudio&&c.originalAudio!==c.audio)ids.push(c.originalAudio);
+    for(const s of c.segments||[]){
+     if(s.speechDraft||s.retryDraft||s.qualityStatus==='pending')continue;
+     if(s.originalAudio&&s.originalAudio!==s.audio)ids.push(s.originalAudio);
+     for(const id of s.rawAudioIds||[])if(id&&id!==s.audio)ids.push(id);
+     const rep=s.repetitionCorrection?.originalAudio;if(rep&&rep!==s.audio)ids.push(rep);
+    }
+   }
+  }
+  return [...new Set(ids)].filter(id=>id&&id!=='skip');
+ }
+ async compactAudioArtifacts(){
+  this.invalidateReferences();
+  if(this._ttsActive||this.roleDesignJobs?.size||this.presetPreviewJobs?.size)throw Error('正在生成音频，请在制作暂停后清理资源');
+  const activeTask=new Set(this.state.tasks.filter(t=>['running','queued'].includes(t.status)).map(t=>t.bookId+':'+t.chapterId));
+  for(const b of this.state.books)for(const c of b.chapters)if(c.unloaded&&c.segmentCount&&c.audio&&!c.audioStale&&c.status==='ready'&&!activeTask.has(b.id+':'+c.id))await this.ensureChapter(b.id,c.id);
+  const candidates=[];let changed=false;
+  for(const file of Object.values(this.state.presetPreviews||{})){
+   if(Array.isArray(file?.rawAudioIds)&&file.rawAudioIds.length){for(const id of file.rawAudioIds)if(id&&id!==file.id)candidates.push(id);file.rawAudioIds=[];changed=true;}
+  }
+  for(const b of this.state.books){
+   for(const prompt of Object.values(b.playbackPrompts||{})){
+    if(Array.isArray(prompt?.file?.rawAudioIds)&&prompt.file.rawAudioIds.length){for(const id of prompt.file.rawAudioIds)if(id&&id!==prompt.file.id)candidates.push(id);prompt.file.rawAudioIds=[];changed=true;}
+   }
+   for(const c of b.chapters){
+    if(!c.audio||c.audioStale||c.status!=='ready'||activeTask.has(b.id+':'+c.id))continue;
+    let touched=false;
+    if(c.originalAudio&&c.originalAudio!==c.audio){candidates.push(c.originalAudio);delete c.originalAudio;touched=true;}
+    for(const s of c.segments||[]){
+     if(s.speechDraft||s.retryDraft||s.qualityStatus==='pending')continue;
+     if(s.originalAudio&&s.originalAudio!==s.audio){candidates.push(s.originalAudio);delete s.originalAudio;touched=true;}
+     if(Array.isArray(s.rawAudioIds)&&s.rawAudioIds.length){for(const id of s.rawAudioIds)if(id&&id!==s.audio)candidates.push(id);s.rawAudioIds=[];touched=true;}
+     if(s.repetitionCorrection?.originalAudio&&s.repetitionCorrection.originalAudio!==s.audio){candidates.push(s.repetitionCorrection.originalAudio);delete s.repetitionCorrection.originalAudio;touched=true;}
+    }
+    if(touched){this.touch(c);changed=true;}
+   }
+  }
+  let res={count:0,freedBytes:0,freedMb:0};
+  if(candidates.length&&this.io.deleteAudio){
+   const r=await this.deleteUnusedAudio(candidates);
+   if(typeof r==='object'&&r!==null)res=r;else if(typeof r==='number')res={count:r,freedBytes:0,freedMb:0};
+  }
+  if(changed)await this.persist();
+  return {deletedCount:res.count||0,freedBytes:res.freedBytes||0,freedMb:res.freedMb??Math.round((res.freedBytes||0)/1048576*10)/10};
+ }
  async performAutoCleanup(bid,currentCid,completed=false){
   if(!this.state.settings.autoDeletePlayed)return {clearedCount:0,freedBytes:0,freedMb:0};
   const b=this.book(bid),keepN=Math.max(0,Math.min(3,Number(this.state.settings.keepRecentCount)||0));

@@ -589,3 +589,22 @@ test('clearExpiredAudio uses chapter producedAt instead of book created time', a
   assert.equal(listenedOld.audio, 'listened.wav', '已听章节不在清理范围');
   assert.deepEqual(deleted, ['expired.wav']);
 });
+
+test('batchEnqueue delegates to enqueue with full task metadata and skips ready chapters', async () => {
+  const e = new Engine(io());
+  e.kick = async () => {};
+  const b = await e.addBook('区间测试', '第1章 一\n甲。\n第2章 二\n乙。\n第3章 三\n丙。');
+  b.chapters[0].audio = 'ready.wav';
+  const added = await e.batchEnqueue(b.id, 0, 2);
+  assert.equal(added.length, 2);
+  assert.deepEqual(added.map(c => c.id), [b.chapters[1].id, b.chapters[2].id]);
+  assert.equal(e.state.tasks.length, 2);
+  for (const t of e.state.tasks) {
+    assert.ok(typeof t.id === 'string' && t.id.length > 0, 'task must have id');
+    assert.equal(t.status, 'queued');
+    assert.equal(t.phase, '等待开始');
+    assert.equal(t.done, 0);
+    assert.equal(t.total, 0);
+    assert.equal(t.pauseRequested, false);
+  }
+});

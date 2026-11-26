@@ -588,27 +588,20 @@ class Engine{
  }
  async batchEnqueue(bid,startIdx,endIdx){
   const b=this.state.books.find(x=>x.id===bid);
-  if(!b)return [];
-  const s=Math.max(0,Math.min(startIdx,endIdx));
-  const e=Math.min(b.chapters.length-1,Math.max(startIdx,endIdx));
+  if(!b||!b.chapters.length)return [];
+  const s=Math.max(0,Math.min(Number(startIdx)||0,Number(endIdx)||0));
+  const e=Math.min(b.chapters.length-1,Math.max(Number(startIdx)||0,Number(endIdx)||0));
   const added=[];
   for(let i=s;i<=e;i++){
     const c=b.chapters[i];
-    if(c.audio)continue;
-    if(!this.state.tasks.some(t=>t.bookId===bid&&t.chapterId===c.id)){
-      this.state.tasks.push({
-        bookId:bid,
-        chapterId:c.id,
-        status:'queued',
-        prio:0,
-        retries:0,
-        createdAt:Date.now()
-      });
+    if(c.audio&&!c.audioStale)continue;
+    if(!this.state.tasks.some(t=>t.bookId===bid&&t.chapterId===c.id&&!['done','cancelled'].includes(t.status))){
       added.push(c);
     }
   }
-  await this.persist();
-  this.run();
+  if(!added.length)return [];
+  this.enqueue(bid,added.map(c=>c.id)).catch(()=>{});
+  await this.saveChain.catch(()=>{});
   return added;
  }
  async addBook(name,text,splitOpts){const r=splitChapters(text,splitOpts);const b={id:uid(),name:name.replace(/\.(txt|epub)$/i,''),sourceFile:name,coverColor:nextBookCoverColor(this.state.books),chapters:r.chapters,characters:[{name:'旁白',description:'声音清晰自然',aliases:[],voice:this.resolveDefaultVoice(this.state.settings.defaultVoices.narrator,true)}],created:Date.now(),policy:null,voiceDefaults:Settings.clone(this.state.settings.defaultVoices),presetLeadVoices:{version:1,maleLead:null,femaleLead:null},mergeSuggestions:[],splitReport:r.report,splitRule:(splitOpts&&splitOpts.ruleId)||'auto',splitCustom:(splitOpts&&splitOpts.customPattern)||'',_rawText:String(text)};normalizeBookMetadata(b);b.importWarnings=chapterWarnings(b.chapters);this.state.books.push(b);for(const c of b.chapters)this.touch(c);await this.persist();return b;}

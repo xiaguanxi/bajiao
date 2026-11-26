@@ -28,7 +28,7 @@ const V=require('../app/src/main/assets/core.js');
     assert.equal(await control.locator(i===0||i===1||i===11?'.vc-chapter-play':'.vc-chapter-produce').count(),1);
     assert.equal(await control.locator(i===0||i===1||i===11?'svg.lucide-play':'svg.lucide-wand-sparkles').count(),1,'the selected magic wand renders for production actions');
     const metadata=(await r.locator('.vc-chapter-meta').textContent()).trim();assert.equal(metadata,[0,1,11].includes(i)?{0:'05:40',1:'05:23',11:'61:01'}[i]:'15 字','audio duration replaces the character count only for available audio');
-    const caption=[3,6,11].includes(i)?'制作中':[1,4].includes(i)?'已听完':'';assert.equal((await control.locator('.vc-chapter-caption').allTextContents()).join(''),caption,'chapter '+i+' '+JSON.stringify(await page.evaluate(()=>window.bajiaoEngine.state.tasks.map(t=>({id:t.id,status:t.status})))));
+    const caption=[3,6,11].includes(i)?'制作中':i===5?'待确认':i===8?'失败':i===9?'已暂停':[1,4].includes(i)?'已听完':'';assert.equal((await control.locator('.vc-chapter-caption').allTextContents()).join(''),caption,'chapter '+i+' '+JSON.stringify(await page.evaluate(()=>window.bajiaoEngine.state.tasks.map(t=>({id:t.id,status:t.status})))));
    }
   };
   const verifyLayout=async root=>{

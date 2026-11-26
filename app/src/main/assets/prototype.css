@@ -387,6 +387,8 @@ body.vc-catalog-open{overflow:hidden}
 #app .vc-chapter > button.vc-chapter-confirm:focus-visible{outline:2px solid var(--prototype-focus);outline-offset:2px}
 /* 只换颜色：几何、字号、内边距与「已完播」完全一致。 */
 #app .vc-status-badge.pending{background:rgba(217,83,30,.12);color:#a83a00;border:1px solid rgba(217,83,30,.28)}
+#app .vc-chapter-caption.is-warn{color:#a83a00}
+#app .vc-chapter-quick-select{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 
 @media (hover:hover){
   #app .vc-chapter > button.vc-chapter-confirm:hover{background:transparent}

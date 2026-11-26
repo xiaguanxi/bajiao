@@ -42,7 +42,7 @@ function productionDialog(title,body,options,presentation={}){
 }
 async function authorizeProduction(items){const n=engine.productionNetworkState();if(n!=='offline'&&(!engine.state.settings.wifiOnlyProduction||n==='wifi'))return true;const names=items.map(x=>{try{return engine.chapter(x.bookId,x.chapterId).title;}catch{return '';}});const body=`<p>${E(networkLabel())}。${n==='offline'?'请先连接网络，再重试制作。':'制作会上传文本并下载音频，可能消耗移动流量。'}</p><p>${items.length>1?'所选 '+items.length+' 章：':''}${E(names.slice(0,2).join('、'))}${names.length>2?' 等':''}</p><p>仅本次允许只适用于以上章节，不包括自动接续的新章节。</p>`;const result=await productionDialog('制作网络提醒',body,[{id:'cancel',label:'暂不制作',primary:true},{id:'once',label:'仅本次允许',disabled:n==='offline'},{id:'off',label:'关闭限制并继续',disabled:n==='offline'},{id:'retry',label:'重新检查网络'}]);if(result==='retry')return authorizeProduction(items);if(result==='cancel')return false;if(engine.productionNetworkState()==='offline'){toast('当前无网络，请连接后重试');return false;}if(result==='off'){engine.state.settings.wifiOnlyProduction=false;await engine.persist();engine.refreshProductionNetwork().catch(()=>{});}else if(result==='once')engine.grantProductionScope(items);return true;}
 const productionReplay=new WeakSet();
-function productionActionScope(a,x){const tasks=engine.state.tasks,task=t=>({bookId:t.bookId,chapterId:t.chapterId});if(a==='enqueue')return selected.map(cid=>({bookId,chapterId:cid}));if(['producechapter','resumechapter'].includes(a)){const c=book()?.chapters.find(c=>c.id===x);if(c?.audio&&!c.audioStale)return [];return [{bookId,chapterId:x}];}if(a==='makeandlisten'){const cid=unmadeChoiceChapterId||x,t=chapterTask(bookId,cid);return isChapterProducing(t)?[]:[{bookId,chapterId:cid}];}if(['resume','remake'].includes(a)){const t=tasks.find(t=>t.id===x);return t?[task(t)]:[];}if(a==='resumeall')return tasks.filter(t=>['paused','failed'].includes(t.status)||t.status==='running'&&t.pauseRequested).map(task);if(a==='retryfailed')return tasks.filter(t=>t.status==='failed').map(task);if(['regenerateseg','regenerateprompt'].includes(a))return [{bookId,chapterId}];if(['ignorerole','ignorespeaker','ignoreall','acceptrole','acceptsuggested'].includes(a))return tasks.filter(t=>t.bookId===bookId&&t.status==='waiting').map(task);return [];}
+function productionActionScope(a,x){const tasks=engine.state.tasks,task=t=>({bookId:t.bookId,chapterId:t.chapterId});if(a==='enqueue')return selected.map(cid=>({bookId,chapterId:cid}));if(a==='executebatchmodal'){const b=engine.state.books.find(bk=>bk.id===x);if(!b)return [];const s=Math.max(0,Math.min((parseInt(value('batchStartCh')||'1',10)||1)-1,(parseInt(value('batchEndCh')||'1',10)||1)-1)),e=Math.min(b.chapters.length-1,Math.max((parseInt(value('batchStartCh')||'1',10)||1)-1,(parseInt(value('batchEndCh')||'1',10)||1)-1));return b.chapters.slice(s,e+1).filter(c=>!(c.audio&&!c.audioStale)).map(c=>({bookId:b.id,chapterId:c.id}));}if(['producechapter','resumechapter'].includes(a)){const c=book()?.chapters.find(c=>c.id===x);if(c?.audio&&!c.audioStale)return [];return [{bookId,chapterId:x}];}if(a==='makeandlisten'){const cid=unmadeChoiceChapterId||x,t=chapterTask(bookId,cid);return isChapterProducing(t)?[]:[{bookId,chapterId:cid}];}if(['resume','remake'].includes(a)){const t=tasks.find(t=>t.id===x);return t?[task(t)]:[];}if(a==='resumeall')return tasks.filter(t=>['paused','failed'].includes(t.status)||t.status==='running'&&t.pauseRequested).map(task);if(a==='retryfailed')return tasks.filter(t=>t.status==='failed').map(task);if(['regenerateseg','regenerateprompt'].includes(a))return [{bookId,chapterId}];if(['ignorerole','ignorespeaker','ignoreall','acceptrole','acceptsuggested'].includes(a))return tasks.filter(t=>t.bookId===bookId&&t.status==='waiting').map(task);return [];}
 window.addEventListener('click',async event=>{if(!engine||productionReplay.has(event))return;const el=event.target.closest('[data-act]');if(!el||el.disabled)return;const act=el.dataset.act,i=act.indexOf(':'),a=i<0?act:act.slice(0,i),x=i<0?'':act.slice(i+1);
 if(settingsUI?.hasAction(a)){event.preventDefault();event.stopImmediatePropagation();try{await settingsUI.action(a,x);}catch(error){toast(cleanErr(error));}return;}
 if(a==='productionnetworksettings'){event.preventDefault();event.stopImmediatePropagation();go('productionpolicy');return;}
@@ -181,11 +181,11 @@ function chapterTask(bid,cid){return engine.state.tasks.find(t=>t.bookId===bid&&
 function isChapterProducing(task){return !!task&&['queued','running'].includes(task.status);}
 function catalogChapterRow(b,c,player=false){
  const globalIndex=b.chapters.indexOf(c)+1,current=c.id===(player?chapterId:catalogProgressId),managing=multi&&!player;
- const task=chapterTask(b.id,c.id),producing=isChapterProducing(task),waiting=task?.status==='waiting'||!task&&c.status==='waiting';
+ const task=chapterTask(b.id,c.id),producing=isChapterProducing(task),waiting=task?.status==='waiting'||!task&&c.status==='waiting',failed=task?.status==='failed',paused=task?.status==='paused';
  const action=c.audio?'resumechapter:'+c.id:waiting?'confirm:'+c.id:task&&['paused','failed'].includes(task.status)?'resume:'+task.id:'producechapter:'+c.id;
- const caption=producing?'制作中':c.listened||c.audioCleared&&!c.audio?'已听完':'';
+ const caption=producing?'制作中':waiting?'待确认':failed?'失败':paused?'已暂停':c.listened||c.audioCleared&&!c.audio?'已听完':'';
  const metadata=c.audio?`${I('clock')}<span>${fmt(c.duration||0)}</span>`:`${textLen(c)} 字`;
- const control=`<div class="vc-chapter-action${caption?' has-caption':''}"><button type="button" class="vc-icon ${c.audio?'vc-chapter-play':'vc-chapter-produce'}" data-act="${E(action)}" aria-label="${c.audio?'播放':'制作'}${E(c.title)}">${I(c.audio?'play':'wand-sparkles')}</button>${caption?`<small class="vc-chapter-caption">${caption}</small>`:''}</div>`;
+ const control=`<div class="vc-chapter-action${caption?' has-caption':''}"><button type="button" class="vc-icon ${c.audio?'vc-chapter-play':'vc-chapter-produce'}" data-act="${E(action)}" aria-label="${c.audio?'播放':'制作'}${E(c.title)}">${I(c.audio?'play':'wand-sparkles')}</button>${caption?`<small class="vc-chapter-caption${waiting||failed?' is-warn':''}">${caption}</small>`:''}</div>`;
  return `<div role="listitem" data-chapter-id="${E(c.id)}" aria-posinset="${globalIndex}" aria-setsize="${b.chapters.length}" ${current?'aria-current="location"':''} class="vc-chapter ${current?'vc-chapter-current':''}">${managing?`<input type="checkbox" data-check="${E(c.id)}" ${selected.includes(c.id)?'checked':''} aria-label="选择${E(c.title)}">`:`<span class="vc-num">${globalIndex}</span>`}<button type="button" class="vc-chapter-title" data-act="${E(managing?'togglechapter:'+c.id:player?'listenpick:'+c.id:waiting?'confirm:'+c.id:'read:'+c.id)}"><span class="vc-chapter-name">${E(c.title)}</span><small class="vc-chapter-meta" ${c.audio?'aria-label="音频时长"':''}>${metadata}</small></button>${managing?'':control}</div>`;
 }
 
@@ -471,7 +471,7 @@ async function handleUXAction(a,x,el,e,approved){
  if(a==='uxconfirm'){const dialog=uxDialog;if(!dialog?.confirm||dialog.loading)return true;dialog.loading=true;render();try{await dialog.confirm();}finally{if(uxDialog===dialog)uxDialog=null;render();}return true;}
  if(a==='continuereading'){const progress=book().readProgress;chapterId=book().chapters.some(c=>c.id===progress?.chapterId)?progress.chapterId:book().chapters[0].id;try{await engine.ensureChapter(bookId,chapterId);}catch(e){recoveryError=e;page='recovery';render();return true;}page=progress?.mode==='annotated'?'annotated':'raw';render();requestAnimationFrame(()=>window.scrollTo(0,progress?.scroll||0));return true;}
  
- if(a==='editchapter'){uxDialog=null;go('chapteredit');return true;}
+ if(a==='editchapter'){if(x)chapterId=x;uxDialog=null;multi=false;selected=[];go('chapteredit');return true;}
  if(a==='savechaptertitle'){const name=value('chapterTitle').trim();if(!name)throw Error('章节标题不能为空');const c=await engine.ensureChapter(bookId,chapterId);c.title=name;engine.touch(c);await engine.persist();toast('标题已保存');catalogRequestId=chapterId;go('detail');return true;}
  if(a==='deletechapter'){const c=chapter();resetModalFlags();uxDialog={title:'删除本章？',html:'<p>'+E(c.title)+'</p><p>将从目录移除此章。其他章节保留；24 小时内可在书籍详情撤销，期间音频仍保留。</p>',confirmLabel:'删除本章',confirm:async()=>{await engine.deleteChapter(bookId,chapterId);selected=selected.filter(id=>id!==chapterId);chapterId=book().chapters[0].id;go('detail');}};render();return true;}
  if(a==='undochapter'){await engine.undoChapter();render();toast('章节已恢复');return true;}
@@ -862,7 +862,8 @@ case 'detail':{
 
   const headingHtml = multi ? `
     <div class="vc-chapter-management od-stack">
-      <div class="vc-chapter-selection od-row"><p class="od-fill" role="status" aria-live="polite">已选 <strong>${selected.length}</strong> / ${totalChapters} 章</p><button type="button" class="vc-catalog-text-action" data-act="openepisodes" aria-label="选择章节组" aria-haspopup="dialog">选集</button></div>
+      <div class="vc-chapter-selection od-row"><p class="od-fill" role="status" aria-live="polite">已选 <strong>${selected.length}</strong> / ${totalChapters} 章</p>${totalPages>1?'<button type="button" class="vc-catalog-text-action" data-act="openepisodes" aria-label="选择章节组" aria-haspopup="dialog">选集</button>':''}</div>
+      <div class="vc-chapter-quick-select"><button type="button" class="vc-catalog-text-action" data-act="${selected.length===totalChapters&&totalChapters>0?'selectnone':'selectall'}">${selected.length===totalChapters&&totalChapters>0?'取消全选':'全选'}</button><button type="button" class="vc-catalog-text-action" data-act="selectunfinished">选未制作</button><button type="button" class="vc-catalog-text-action" data-act="openbatchmodal:${E(b.id)}">区间制作</button>${selected.length===1?`<button type="button" class="vc-catalog-text-action" data-act="editchapter:${E(selected[0])}">章节信息</button>`:''}</div>
       <div class="vc-chapter-batch-actions"><button class="vc-btn primary" data-act="go:make" ${!selected.length?'disabled':''}>制作音频</button><button class="vc-btn secondary" data-act="clearchapters" ${!selected.length?'disabled':''}>释放音频</button><button class="vc-btn secondary vc-chapter-reset" data-act="resetchapters" ${!selected.length?'disabled':''}>重置标注</button></div>
     </div>
   ` : `
@@ -891,7 +892,7 @@ case 'detail':{
   h=(multi?`<header class="vc-chapter-manage-header od-row"><h2 class="od-fill">编辑章节</h2><button type="button" class="vc-btn" data-act="multiselect">完成</button></header>`:top('书籍详情'))+`
     <section class="vc-detail-overview" ${multi?'hidden':''}><div class="vc-detail-overview-content">
     <div class="vc-row vc-book-summary">${coverEl(b,'vc-detail-cover')}<div class="vc-book-info" style="flex:1"><h3>${E(b.name)}</h3><p class="vc-sub">${b.author?E(b.author):'佚名'} · ${totalChapters} 章</p>${T(b.chapters.filter(c=>c.audio).length+' 章已有声')}</div></div>
-    <div class="vc-split vc-bottom vc-detail-actions"><button class="vc-btn secondary vc-role-action" data-act="go:roles" aria-label="角色与音色${!autoMode&&pendingRoles?'，'+pendingRoles+'个待确认':''}">角色与音色${!autoMode&&pendingRoles?`<span class="vc-role-count">${pendingRoles>99?'99+':pendingRoles}</span>`:''}</button>${B('继续播放','continuebook')}</div>
+    <div class="vc-split vc-bottom vc-detail-actions"><button class="vc-btn secondary vc-role-action" data-act="go:roles" aria-label="角色与音色${!autoMode&&pendingRoles?'，'+pendingRoles+'个待确认':''}">角色与音色${!autoMode&&pendingRoles?`<span class="vc-role-count">${pendingRoles>99?'99+':pendingRoles}</span>`:''}</button>${b.chapters.some(c=>c.audio||c.segmentCount||(c.segments||[]).some(s=>s.audio&&s.audio!=='skip'))?B('继续播放','continuebook'):B(b.readProgress?'继续阅读':'开始阅读','continuereading')}</div>
     ${engine.state.chapterUndo?.bookId===b.id?'<div class="vc-detail-tools">'+B('撤销删除章节','undochapter',true)+'</div>':''}
     </div></section>
     <section class="vc-catalog-sheet" aria-label="章节面板">
@@ -1057,6 +1058,7 @@ case 'storage':{
         <button class="vc-btn secondary danger" data-act="clearallaudio" ${totalAudioCount===0?'disabled':''}>清空音频</button>
       </div>
     </div>
+    ${(()=>{const booksWithAudio=engine.state.books.filter(b=>b.archived||b.chapters.some(c=>c.audio));if(!booksWithAudio.length)return '';return '<div class="vc-panel"><h3>按书籍管理</h3>'+booksWithAudio.map(b=>{const audioChs=b.chapters.filter(c=>c.audio),listenedChs=audioChs.filter(c=>c.listened),bytes=audioChs.reduce((sum,c)=>sum+(fileSizes[c.audio]||0),0),mb=(bytes/1048576).toFixed(1);return `<div class="vc-storage-book-card"><div class="vc-row"><strong>${E(b.name)}</strong><small>${audioChs.length} 章 · ${mb} MB${b.archived?' · 已归档':''}</small></div><div class="vc-row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="vc-btn secondary" data-act="clearbooklistened:${E(b.id)}" ${listenedChs.length?'':'disabled'}>释放已听 (${listenedChs.length})</button><button class="vc-btn secondary" data-act="clearbookaudio:${E(b.id)}" ${audioChs.length?'':'disabled'}>释放全部</button><button class="vc-btn secondary" data-act="archivebook:${E(b.id)}">${b.archived?'取消归档':'归档释放'}</button></div></div>`;}).join('')+'</div>';})()}
   `;
   break;
 }
@@ -1114,7 +1116,7 @@ if(playerCatalogOpen&&book()){
 }
 if(bookInfoOpen&&!uxDialog&&bookInfoTarget()){
   const bi=bookInfoTarget(),curColor=/^#[a-f0-9]{6}$/i.test(bi.coverColor||'')?bi.coverColor:COVER_STYLES[0].color;
-  modalHtml+=`<div class="vc-modal-overlay" data-act="closebookinfo"><section class="vc-dialog vc-bookinfo-dialog" id="bookInfoDialog" role="dialog" aria-modal="true" aria-label="编辑书籍信息"><h3>编辑书籍信息</h3><div class="vc-field"><span class="vc-field-label">书名</span><input id="biName" type="text" maxlength="40" autocomplete="off" value="${E(bi.name)}"></div><div class="vc-field"><span class="vc-field-label">作者</span><input id="biAuthor" type="text" maxlength="40" autocomplete="off" value="${E(bi.author||'')}"></div><p class="vc-bookinfo-label">书封皮背景</p><div class="vc-cover-picker" role="radiogroup" aria-label="书封皮背景">${COVER_STYLES.map(s=>`<button class="vc-cover-opt${s.color===curColor?' is-on':''}" data-act="pickcover:${s.color}" role="radio" aria-checked="${s.color===curColor}" aria-label="${s.name}"><span class="vc-cover-mini" style="background:${s.color}"><b>${E(bi.name)}</b><small>${E(bi.author||'有声书')}</small></span><span class="vc-cover-name">${s.name}</span></button>`).join('')}</div><div class="vc-split vc-bottom">${B('取消','closebookinfo',true)}${B('保存','savebookinfo')}</div></section></div>`;
+  modalHtml+=`<div class="vc-modal-overlay" data-act="closebookinfo"><section class="vc-dialog vc-bookinfo-dialog" id="bookInfoDialog" role="dialog" aria-modal="true" aria-label="编辑书籍信息"><h3>编辑书籍信息</h3><div class="vc-field"><span class="vc-field-label">书名</span><input id="biName" type="text" maxlength="40" autocomplete="off" value="${E(bi.name)}"></div><div class="vc-field"><span class="vc-field-label">作者</span><input id="biAuthor" type="text" maxlength="40" autocomplete="off" value="${E(bi.author||'')}"></div><p class="vc-bookinfo-label">书封皮背景</p><div class="vc-cover-picker" role="radiogroup" aria-label="书封皮背景">${COVER_STYLES.map(s=>`<button class="vc-cover-opt${s.color===curColor?' is-on':''}" data-act="pickcover:${s.color}" role="radio" aria-checked="${s.color===curColor}" aria-label="${s.name}"><span class="vc-cover-mini" style="background:${s.color}"><b>${E(bi.name)}</b><small>${E(bi.author||'有声书')}</small></span><span class="vc-cover-name">${s.name}</span></button>`).join('')}</div><div class="vc-row" style="margin-top:12px">${L(I('file-plus')+' 从文件追加新章节','appendchapter')}</div><div class="vc-split vc-bottom">${B('取消','closebookinfo',true)}${B('保存','savebookinfo')}</div></section></div>`;
 }
 if(openDropdown){
   const voiceFilter=voiceFilterFields[openDropdown];
@@ -1839,12 +1841,13 @@ if(a==='closebatchmodal'){
   render();return;
 }
 if(a==='executebatchmodal'){
-  const sVal = parseInt(value('batchStartCh') || '1', 10) - 1;
-  const eVal = parseInt(value('batchEndCh') || '1', 10) - 1;
+  if(!configured.llmConfigured||!configured.ttsConfigured){batchModalBookId=null;toast('请先配置语言模型和 MiMo 密钥');go('models');return;}
+  const sVal = (parseInt(value('batchStartCh') || '1', 10) || 1) - 1;
+  const eVal = (parseInt(value('batchEndCh') || '1', 10) || 1) - 1;
   batchModalBookId = null;
   const tasks = await engine.batchEnqueue(x, sVal, eVal);
-  toast('已添加 ' + tasks.length + ' 个章节到制作队列');
-  render();return;
+  if(tasks.length){multi=false;selected=[];toast('已添加 ' + tasks.length + ' 个章节到制作队列');taskTab='active';go('tasks');}else{toast('所选区间内没有待制作章节');render();}
+  return;
 }
 if(a==='clearallaudio'){for(const b of engine.state.books){await engine.clearBookAudio(b.id);}storageStats=await device.call('audioStats');toast('已清空全部有声书音频');render();return;}
 if(a==='clearbooklistened'){const b=engine.state.books.find(bk=>bk.id===x);if(b){let cCount=0;for(const c of b.chapters){if(c.audio&&c.listened){await engine.clearChapterAudio(b.id,c.id);cCount++;}}storageStats=await device.call('audioStats');toast('已释放《'+b.name+'》'+cCount+' 个章节音频');render();}return;}

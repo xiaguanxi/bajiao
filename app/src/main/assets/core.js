@@ -385,7 +385,7 @@ class Engine{
   })().finally(()=>this.appearanceJobs.delete(bid));
   this.appearanceJobs.set(bid,job);return job;
  }
- async persist(){const stateSnapshot=this.io.saveSnapshot?null:JSON.stringify({...this.state,books:this.state.books.map(b=>{const { _rawText, ...rest }=b;return rest;})});const write=async()=>{if(this.io.saveSnapshot){if(!this.snapshotStarted){this.snapshotStarted=true;for(const b of this.state.books)for(const c of b.chapters)if(!c.unloaded)this.touch(c);}const dirty=[...(this.dirtyChapters||[])];const header=JSON.stringify({...this.state,books:this.state.books.map(b=>{const { _rawText, ...rest }=b;return {...rest,chapters:b.chapters.map(c=>({id:c.id,title:c.title,status:c.status,audio:c.audio||null,originalAudio:c.originalAudio||null,duration:c.duration||0,pacingVersion:c.pacingVersion||0,summary:c.summary||'',characterAppearances:c.characterAppearances,promptMode:c.promptMode||null,textLength:c.unloaded?(c.textLength||0):(typeof c.text==='string'?c.text.length:(c.textLength||0)),segmentCount:c.unloaded?(c.segmentCount||0):(Array.isArray(c.segments)?c.segments.length:(c.segmentCount||0)),listened:!!c.listened,audioCleared:!!c.audioCleared,audioStale:!!c.audioStale,sourceHeading:!!c.sourceHeading,lastCompletedAt:c.lastCompletedAt||0,lastPlayedPosition:c.lastPlayedPosition||0,playbackCompleted:!!c.playbackCompleted,playbackResume:c.playbackResume||null}))};})});const chapters=JSON.stringify(dirty);this.dirtyChapters=new Set();return this.io.saveSnapshot(header,chapters).catch(e=>{for(const c of dirty)this.touch(c);throw e;});}else{return this.io.saveState(stateSnapshot);}};this.saveChain=this.saveChain.catch(()=>{}).then(write).catch(e=>{if(!/ENOSPC|EACCES|EPERM|EROFS|磁盘.*满|空间不足|存储.*不足|权限|损坏|索引|不匹配|invalid|missing|不存在|丢失|过大|超过/i.test(String(e.message||e.code||'')))e.checkpointRetryable=true;throw e;});await this.saveChain;this.listeners.forEach(fn=>fn());}
+ async persist(){const stateSnapshot=this.io.saveSnapshot?null:JSON.stringify({...this.state,books:this.state.books.map(b=>{const { _rawText, ...rest }=b;return rest;})});const write=async()=>{if(this.io.saveSnapshot){if(!this.snapshotStarted){this.snapshotStarted=true;for(const b of this.state.books)for(const c of b.chapters)if(!c.unloaded)this.touch(c);}const dirty=[...(this.dirtyChapters||[])];const header=JSON.stringify({...this.state,books:this.state.books.map(b=>{const { _rawText, ...rest }=b;return {...rest,chapters:b.chapters.map(c=>({id:c.id,title:c.title,status:c.status,audio:c.audio||null,originalAudio:c.originalAudio||null,duration:c.duration||0,pacingVersion:c.pacingVersion||0,summary:c.summary||'',characterAppearances:c.characterAppearances,promptMode:c.promptMode||null,textLength:c.unloaded?(c.textLength||0):(typeof c.text==='string'?c.text.length:(c.textLength||0)),segmentCount:c.unloaded?(c.segmentCount||0):(Array.isArray(c.segments)?c.segments.length:(c.segmentCount||0)),listened:!!c.listened,audioCleared:!!c.audioCleared,audioStale:!!c.audioStale,sourceHeading:!!c.sourceHeading,producedAt:c.producedAt||0,lastCompletedAt:c.lastCompletedAt||0,lastPlayedPosition:c.lastPlayedPosition||0,playbackCompleted:!!c.playbackCompleted,playbackResume:c.playbackResume||null}))};})});const chapters=JSON.stringify(dirty);this.dirtyChapters=new Set();return this.io.saveSnapshot(header,chapters).catch(e=>{for(const c of dirty)this.touch(c);throw e;});}else{return this.io.saveState(stateSnapshot);}};this.saveChain=this.saveChain.catch(()=>{}).then(write).catch(e=>{if(!/ENOSPC|EACCES|EPERM|EROFS|磁盘.*满|空间不足|存储.*不足|权限|损坏|索引|不匹配|invalid|missing|不存在|丢失|过大|超过/i.test(String(e.message||e.code||'')))e.checkpointRetryable=true;throw e;});await this.saveChain;this.listeners.forEach(fn=>fn());}
  book(id){const b=this.state.books.find(b=>b.id===id);if(!b)throw Error('书籍不存在');return b;}
  chapter(bid,cid){const c=this.book(bid).chapters.find(c=>c.id===cid);if(!c)throw Error('章节不存在');return c;}
  async ensureChapter(bid,cid){const c=this.chapter(bid,cid);if(c.unloaded||typeof c.text!=='string'||!Array.isArray(c.segments)){if(!this.io.loadChapter)throw Error('章节读取接口不可用');if(!this.loadingChapters)this.loadingChapters=new Map();if(!this.loadingChapters.has(cid))this.loadingChapters.set(cid,this.io.loadChapter(cid).then(full=>{if(full.id!==cid)throw Error('章节索引不匹配');if(typeof full.text!=='string'||!Array.isArray(full.segments))throw Error('章节文本缺失，请重新导入书籍');const progress=Object.fromEntries(["lastPlayedPosition","playbackCompleted","playbackResume","promptMode"].filter(k=>Object.prototype.hasOwnProperty.call(c,k)).map(k=>[k,c[k]]));Object.assign(c,full,progress);delete c.unloaded;delete c.textLength;delete c.segmentCount;if(!c.audio&&c.segments.length&&c.segments.every(s=>s.skip||s.isAd||s.audio==='skip')){c.status='skipped';for(const t of this.state.tasks.filter(t=>t.bookId===bid&&t.chapterId===cid&&t.status==='done')){t.phase='全部跳过';t.skipped=c.segments.length;t.done=0;t.total=c.segments.length;t.message='本章 '+c.segments.length+' 段全部跳过，未生成音频。可检查原文并取消跳过。';}this.touch(c);}return c;}).finally(()=>this.loadingChapters.delete(cid)));return this.loadingChapters.get(cid);}return c;}
@@ -414,7 +414,7 @@ class Engine{
   for(const c of b.chapters){
     if(options.onlyListened&&!c.listened)continue;
     if(c.unloaded){if(!c.audio&&!c.originalAudio&&!c.segmentCount)continue;await this.ensureChapter(bid,c.id);}
-    if(c.originalAudio){audioIds.push(c.originalAudio);delete c.originalAudio;}if(c.audio){audioIds.push(c.audio);c.audio=null;c.audioCleared=true;clearedCount++;}
+    if(c.originalAudio){audioIds.push(c.originalAudio);delete c.originalAudio;}if(c.audio){audioIds.push(c.audio);c.audio=null;c.audioCleared=true;delete c.producedAt;clearedCount++;}
     {for(const s of (c.segments||[])){audioIds.push(...segmentAudioIds(s));s.audio=null;delete s.originalAudio;delete s.rawAudioIds;delete s.speechDraft;delete s.retryDraft;delete s.retryError;delete s.qualityIssues;delete s.qualityAttempts;delete s.qualityStatus;delete s.generationVersion;delete s.silenceProcessing;delete s.repetitionCorrection;delete s.repetitionUnresolved;delete s.repetitionConfirmed;delete s.failReason;}if(c.status==='ready')c.status=(c.segments&&c.segments.length?'annotated':'raw');}
     this.touch(c);
   }
@@ -432,7 +432,7 @@ class Engine{
   this.invalidateReferences();
   const c=this.chapter(bid,cid);const audioIds=[];
   if(c.unloaded){try{await this.ensureChapter(bid,cid);}catch(e){return {count:0,freedBytes:0,freedMb:0};}}
-  if(c.originalAudio){audioIds.push(c.originalAudio);delete c.originalAudio;}if(c.audio){audioIds.push(c.audio);c.audio=null;c.audioCleared=true;}
+  if(c.originalAudio){audioIds.push(c.originalAudio);delete c.originalAudio;}if(c.audio){audioIds.push(c.audio);c.audio=null;c.audioCleared=true;delete c.producedAt;}
   for(const s of (c.segments||[])){audioIds.push(...segmentAudioIds(s));s.audio=null;delete s.originalAudio;delete s.rawAudioIds;delete s.speechDraft;delete s.retryDraft;delete s.retryError;delete s.qualityIssues;delete s.qualityAttempts;delete s.qualityStatus;delete s.generationVersion;delete s.silenceProcessing;delete s.repetitionCorrection;delete s.repetitionUnresolved;delete s.repetitionConfirmed;delete s.failReason;}
   if(c.status==='ready')c.status=(c.segments&&c.segments.length?'annotated':'raw');
   this.touch(c);
@@ -454,7 +454,7 @@ class Engine{
     if(c.originalAudio){audioIds.push(c.originalAudio);delete c.originalAudio;}
     if(c.audio)audioIds.push(c.audio);
     for(const s of (c.segments||[]))audioIds.push(...segmentAudioIds(s));
-    c.segments=[];c.audio=null;c.duration=0;c.pacingVersion=0;c.status='raw';c.audioCleared=false;delete c.analysisDraft;delete c.promptMode;n++;
+    c.segments=[];c.audio=null;c.duration=0;c.pacingVersion=0;c.status='raw';c.audioCleared=false;delete c.producedAt;delete c.analysisDraft;delete c.promptMode;n++;
     this.touch(c);
   }
   this.state.tasks=this.state.tasks.filter(t=>!(t.bookId===bid&&set.has(t.chapterId)));
@@ -539,18 +539,20 @@ class Engine{
   const freedMb=Math.round(totalFreedBytes/1024/1024*10)/10;
   return {clearedCount:totalCleared,freedBytes:totalFreedBytes,freedMb};
  }
+ isExpiredUnlistened(c,days=7,now=(this.io.now?.()??Date.now())){
+  if(!c||!c.audio||c.listened)return false;
+  const t=Number(c.producedAt||c.lastModified||0);
+  return t>0&&t<(now-(days*24*3600*1000));
+ }
  async clearExpiredAudio(days=7){
-  const cutoff=Date.now()-(days*24*3600*1000);
+  const now=this.io.now?.()??Date.now();
   let totalCleared=0,totalFreedBytes=0;
   for(const b of this.state.books){
     for(const c of b.chapters){
-      if(!c.audio||c.listened)continue;
-      const t=c.producedAt||c.lastModified||b.created||0;
-      if(t<cutoff){
-        const res=await this.clearChapterAudio(b.id,c.id);
-        totalCleared++;
-        totalFreedBytes+=res?.freedBytes||0;
-      }
+      if(!this.isExpiredUnlistened(c,days,now))continue;
+      const res=await this.clearChapterAudio(b.id,c.id);
+      totalCleared++;
+      totalFreedBytes+=res?.freedBytes||0;
     }
   }
   const freedMb=Math.round(totalFreedBytes/1024/1024*10)/10;
@@ -815,7 +817,7 @@ class Engine{
    s.speechCheckedAudio=file.id;s.speechCheckedText=source.text;
    if(typeof file.speechPrompt==='string')s.lastSpeechRequest={promptVersion:PROMPT_VERSION,prompt:file.speechPrompt,text:source.text,voice:source.voice,audio:file.id};
    delete s.speechDraft;delete s.retryDraft;delete s.retryError;delete s.failReason;delete s.contentRejected;
-   c.audio=merged?.id||null;if(merged){c.duration=merged.duration;c.audioTimeline=makeAudioTimeline(c.segments,merged);c.status='ready';c.pacingVersion=SEGMENT_PACING_VERSION;c.audioStale=false;}
+   c.audio=merged?.id||null;if(merged){c.duration=merged.duration;c.audioTimeline=makeAudioTimeline(c.segments,merged);c.status='ready';c.pacingVersion=SEGMENT_PACING_VERSION;c.audioStale=false;c.producedAt=this.io.now?.()??Date.now();}
    else if(!this.state.tasks.some(t=>t.bookId===bid&&t.chapterId===cid&&t.status==='running'))c.status='waiting';
    for(const t of this.state.tasks.filter(t=>t.bookId===bid&&t.chapterId===cid&&!['cancelled'].includes(t.status))){t.done=c.segments.filter(x=>x.audio).length;if(merged&&!t.synthActive&&!this._frontActive.has(t)){t.status='done';t.phase='完成';t.message='';}}
    return true;
@@ -1402,14 +1404,14 @@ try{
    t.message=t.status==='queued'?'正在等待修改稳定后自动继续，已完成音频会保留':annotation.length?annotation.length+' 句标注待处理，请在标注页修改说话人或使用旁白；其他句子已继续制作'+(pending.length?'，另有 '+pending.length+' 句音频待处理':''):pending.length?pending.length+' 句音频待处理，请在标注页重新合成或跳过对应句子；其他片段已继续制作':confirmation?'请确认角色音色或校对说话人后继续制作':'有未完成的句子，请在标注页定位并继续制作；已完成音频会保留';
   }else{
    const audible=c.segments.filter(s=>s.audio&&s.audio!=='skip'&&!s.skip&&!s.isAd);
-   if(!audible.length){c.audio=null;c.audioStale=false;c.duration=0;delete c.audioTimeline;c.status='skipped';t.status='done';t.phase='全部跳过';t.skipped=c.segments.length;t.done=0;t.message='本章 '+c.segments.length+' 段全部跳过，未生成音频。可检查原文并取消跳过后重新制作';}
+   if(!audible.length){c.audio=null;c.audioStale=false;c.duration=0;delete c.audioTimeline;delete c.producedAt;c.status='skipped';t.status='done';t.phase='全部跳过';t.skipped=c.segments.length;t.done=0;t.message='本章 '+c.segments.length+' 段全部跳过，未生成音频。可检查原文并取消跳过后重新制作';}
    else{
     t.phase='合并章节';await this.persist();const version=JSON.stringify(c.segments);
     const result=await this.io.mergeAudio(audible.map(s=>s.audio),segmentPausesFor(audible.map(s=>s.text)));
     if(!this.state.tasks.includes(t)||t.status==='cancelled')return;
     if(t.pauseRequested){t.status='paused';await this.persist();return;}
     if(JSON.stringify(c.segments)!==version){c.status='waiting';t.status=this.canContinueAutomatically(c)?'queued':'waiting';if(t.status==='queued')t.nextRetryAt=Date.now()+1000;t.phase=t.status==='queued'?'修改后自动继续':'制作待继续';t.message=t.status==='queued'?'合并期间有片段修改，稍后自动继续':'合并期间有片段修改，请继续制作';}
-    else{c.audio=result.id;c.audioStale=false;c.duration=result.duration;c.audioTimeline=makeAudioTimeline(c.segments,result);c.pacingVersion=SEGMENT_PACING_VERSION;c.status='ready';t.status='done';t.phase='完成';t.message='';}
+    else{c.audio=result.id;c.audioStale=false;c.duration=result.duration;c.audioTimeline=makeAudioTimeline(c.segments,result);c.pacingVersion=SEGMENT_PACING_VERSION;c.producedAt=this.io.now?.()??Date.now();c.status='ready';t.status='done';t.phase='完成';t.message='';}
    }
   }
   this.touch(c);await this.persist();

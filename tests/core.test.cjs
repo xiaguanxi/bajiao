@@ -547,3 +547,45 @@ test('llm-marks-ad: 模型判广告则跳过、不标角色情感', async () => 
   }
   assert.ok(!b.characters.some(r => r.name === '广告'), '广告不建档');
 });
+
+test('clearExpiredAudio uses chapter producedAt instead of book created time', async () => {
+  let clock = 1_700_000_000_000;
+  const deleted = [];
+  let lastHeader = null;
+  const adapter = {
+    ...io(),
+    now: () => clock,
+    deleteAudio: async ids => { deleted.push(...ids); return { count: ids.length, freedBytes: 1024 }; },
+    saveSnapshot: async header => { lastHeader = JSON.parse(header); }
+  };
+  const e = new Engine(adapter);
+  const b = await e.addBook('老书', '第1章 新做\n甲。\n第2章 过期\n乙。\n第3章 历史无时间戳\n丙。\n第4章 已听过期\n丁。');
+  b.created = clock - 30 * 86400000;
+  const [fresh, expired, legacy, listenedOld] = b.chapters;
+  fresh.segments = [{ id: 0, text: '甲。', speaker: '旁白', emotion: '平静', confidence: 1, audio: null }];
+  e.synthesize = async () => ({ id: 'fresh-seg.wav', duration: 1 });
+  await e.enqueue(b.id, [fresh.id]);
+  assert.equal(fresh.producedAt, clock, '合成完成时记录 producedAt');
+  assert.equal(lastHeader.books[0].chapters[0].producedAt, clock, '章节头快照保留 producedAt');
+
+  expired.audio = 'expired.wav';
+  expired.producedAt = clock - 8 * 86400000;
+  legacy.audio = 'legacy.wav';
+  listenedOld.audio = 'listened.wav';
+  listenedOld.listened = true;
+  listenedOld.producedAt = clock - 10 * 86400000;
+
+  assert.equal(e.isExpiredUnlistened(fresh, 7), false);
+  assert.equal(e.isExpiredUnlistened(expired, 7), true);
+  assert.equal(e.isExpiredUnlistened(legacy, 7), false, '缺少时间戳的历史章节不误回退到导书时间');
+  assert.equal(e.isExpiredUnlistened(listenedOld, 7), false);
+
+  const res = await e.clearExpiredAudio(7);
+  assert.equal(res.clearedCount, 1);
+  assert.equal(fresh.audio, 'merged.wav', '刚制作的章节不被误删');
+  assert.equal(expired.audio, null, '超过 7 天的未听章节被清理');
+  assert.equal(expired.producedAt, undefined);
+  assert.equal(legacy.audio, 'legacy.wav', '未知制作时间的历史章节不误删');
+  assert.equal(listenedOld.audio, 'listened.wav', '已听章节不在清理范围');
+  assert.deepEqual(deleted, ['expired.wav']);
+});

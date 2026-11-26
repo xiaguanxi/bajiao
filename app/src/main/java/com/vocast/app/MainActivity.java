@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private String pendingId,pickKind,exportFile,pendingNav;
     private ConnectivityManager connectivity;
     private ConnectivityManager.NetworkCallback networkCallback;
+    private Object backInvokedCallback;
     private final Handler networkHandler=new Handler(Looper.getMainLooper());
     private final Runnable refreshNetwork=this::publishNetworkState;
     private String productionNetworkState(){
@@ -73,6 +74,11 @@ public class MainActivity extends Activity {
                 });
             }
         });
+        if(Build.VERSION.SDK_INT>=33){
+            android.window.OnBackInvokedCallback cb=this::handleBackPress;
+            backInvokedCallback=cb;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,cb);
+        }
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},80);
     }
     class Bridge {
@@ -270,7 +276,8 @@ public class MainActivity extends Activity {
             if(probe.getDuration()<=0)throw new IOException("参考 MP3 无法解码或没有有效时长");
         } finally {probe.release();if(!temp.delete())temp.deleteOnExit();}
     }
-    @Override public void onBackPressed(){web.evaluateJavascript("window.appBack&&window.appBack()",null);}
+    private void handleBackPress(){if(web==null){moveTaskToBack(true);return;}web.evaluateJavascript("Boolean(window.appBack&&window.appBack())",value->{if(!"true".equals(value))moveTaskToBack(true);});}
+    @Override public void onBackPressed(){handleBackPress();}
     @Override protected void onStop(){super.onStop();PlaybackService.checkpointNow();if(web!=null)web.evaluateJavascript("window.appBackground&&window.appBackground()",null);}
-    @Override protected void onDestroy(){AppNotifications.close(this,appSession);super.onDestroy();networkHandler.removeCallbacks(refreshNetwork);if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);if(!AppSession.isActive(AppSession.current()))PlaybackService.setEventListener(null);if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}networkExecutor.shutdownNow();updateExecutor.shutdownNow();executor.shutdown();}
+    @Override protected void onDestroy(){if(Build.VERSION.SDK_INT>=33&&backInvokedCallback instanceof android.window.OnBackInvokedCallback){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback)backInvokedCallback);backInvokedCallback=null;}AppNotifications.close(this,appSession);super.onDestroy();networkHandler.removeCallbacks(refreshNetwork);if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);if(!AppSession.isActive(AppSession.current()))PlaybackService.setEventListener(null);if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}networkExecutor.shutdownNow();updateExecutor.shutdownNow();executor.shutdown();}
 }

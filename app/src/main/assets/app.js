@@ -1086,7 +1086,7 @@ if (page !== 'listen' && page !== 'splitpreview' && playingBookId && playingChap
       </div>
       <div class="vc-mini-ctrls">
         <button class="vc-mini-btn" data-act="miniprev" title="上一章" aria-label="上一章">${I('skip-back')}</button>
-        <button class="vc-mini-btn primary" data-act="miniplaypause" title="${isPlaying?'暂停':'播放'}">${I(isPlaying?'pause':'play')}</button>
+        <button class="vc-mini-btn primary" data-act="miniplaypause" data-playing="${isPlaying}" title="${isPlaying?'暂停':'播放'}" aria-label="${isPlaying?'暂停':'播放'}">${I(isPlaying?'pause':'play')}</button>
         <button class="vc-mini-btn" data-act="mininext" title="下一章" aria-label="下一章">${I('skip-forward')}</button>
       </div>
     </div>`;
@@ -1478,7 +1478,7 @@ function syncDisplayedPlayback(p,forceFollow=false){
     syncSeekDisplay(position, duration, isStream);
   }
   const btn=$('#playBtn'),isPlay=active&&playbackIsActive(p);if(btn)btn.setAttribute('aria-label',isPlay?'暂停':'播放');
-  if(btn&&btn.dataset.playing!==String(isPlay)){btn.dataset.playing=String(isPlay);btn.innerHTML=`${I(isPlay?'pause':'play')}`;lucide.createIcons({attrs:{width:20,height:20}});}
+  if(btn&&btn.dataset.playing!==String(isPlay)){btn.dataset.playing=String(isPlay);btn.innerHTML=`${I(isPlay?'pause':'play')}`;lucide.createIcons({root:btn,attrs:{width:20,height:20}});}
   const curSpeed = engine?.state?.settings?.playbackSpeed || 1;
   if(document.activeElement!==$('#speedRange'))syncSpeedUI(curSpeed);
   const panel = document.getElementById('transcriptPanel');
@@ -2046,15 +2046,19 @@ setInterval(async()=>{
           const dur=(c?.duration||0)*1000;
           pct=dur>0?Math.min(100,(p.position/dur)*100):0;
         }
-        miniProgress.style.width=pct+'%';
+        const width=pct+'%';
+        if(miniProgress.style.width!==width)miniProgress.style.width=width;
       }
       const miniBtn=$('[data-act="miniplaypause"]');
       if(miniBtn){
-        const isPlay=playbackIsActive(p);
-        miniBtn.title=isPlay?'暂停':'播放';
-        miniBtn.setAttribute('aria-label',isPlay?'暂停':'播放');
-        miniBtn.innerHTML=I(isPlay?'pause':'play');
-        lucide.createIcons({attrs:{width:20,height:20}});
+        const isPlay=playbackIsActive(p),next=String(isPlay);
+        if(miniBtn.dataset.playing!==next){
+          miniBtn.dataset.playing=next;
+          miniBtn.title=isPlay?'暂停':'播放';
+          miniBtn.setAttribute('aria-label',isPlay?'暂停':'播放');
+          miniBtn.innerHTML=I(isPlay?'pause':'play');
+          lucide.createIcons({root:miniBtn,attrs:{width:20,height:20}});
+        }
       }
     }
   }catch(ignored){}finally{playbackPollBusy=false;}

@@ -73,7 +73,7 @@ node --test tests/core.test.cjs tests/settings-model.test.cjs
 
 ## 更新 README 素材
 
-`scripts/capture-readme.cjs` 使用实际应用前端、原创演示文本和内存中的模拟原生桥，生成六张界面截图及品牌横幅。流程不读取设备书库，也不调用模型服务。
+`scripts/capture-readme.cjs` 使用实际应用前端、原创演示文本和内存中的模拟原生桥，生成浅色与夜读界面截图及品牌横幅。流程不读取设备书库，也不调用模型服务。
 
 安装 Playwright 后运行：
 

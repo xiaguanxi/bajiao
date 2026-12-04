@@ -32,11 +32,13 @@ const chapterTitles = ['雨中的来客', '旧信与灯塔', '山那边的风', 
 
 async function demoState() {
   const engine = new V.Engine({ saveState: async () => {} });
-  Object.assign(engine.state.settings, { autoProduceUpcoming: false, voiceAdoptionMode: 'review', readerTheme: 'light' });
+  Object.assign(engine.state.settings, { autoProduceUpcoming: true, voiceAdoptionMode: 'review', appTheme: 'system' });
+  const covers = V.COVER_STYLES.map(style => style.color);
   const books = [['山海来信', '林间'], ['雨巷书店', '南枝'], ['夜航笔记', '江屿'], ['风起南窗', '晚晴'], ['星河慢行', '知远'], ['山城旧事', '青禾']];
-  for (const [name, author] of books) {
-    const book = await engine.addBook(name, chapterTitles.map((title, i) => `第${i + 1}章 ${title}\n${story.join('\n')}`).join('\n'));
+  for (const [i, [name, author]] of books.entries()) {
+    const book = await engine.addBook(name, chapterTitles.map((title, n) => `第${n + 1}章 ${title}\n${story.join('\n')}`).join('\n'));
     book.author = author;
+    book.coverColor = covers[i % covers.length];
   }
   engine.state.voices = [
     { id: 'demo-narrator', name: '沉静叙述', description: '成年男性，声线温润沉稳，吐字清晰，适合娓娓道来的故事旁白。', source: 'design' },
@@ -78,7 +80,7 @@ async function main() {
   const server = http.createServer((request, response) => {
     const file = path.resolve(assets, '.' + (request.url === '/' ? '/index.html' : request.url.split('?')[0]));
     if (!file.startsWith(assets + path.sep) || !fs.existsSync(file)) return response.writeHead(404).end();
-    const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.svg': 'image/svg+xml' };
+    const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
     response.setHeader('Content-Type', mime[path.extname(file)] || 'application/octet-stream');
     response.end(fs.readFileSync(file));
   });
@@ -86,12 +88,23 @@ async function main() {
   const origin = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_BROWSER_CHANNEL ? { channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL } : process.platform === 'win32' ? { channel: 'msedge' } : {}) });
   try {
-    for (const name of ['library', 'annotation', 'player', 'roles', 'voices', 'queue']) {
-      const page = await browser.newPage({ viewport: { width: 393, height: 873 }, deviceScaleFactor: 2, locale: 'zh-CN' });
+    const targets = [
+      { name: 'library', theme: 'light' },
+      { name: 'annotation', theme: 'light' },
+      { name: 'player', theme: 'light' },
+      { name: 'library-dark', theme: 'dark' },
+      { name: 'player-dark', theme: 'dark' },
+      { name: 'queue-sheet', theme: 'light' },
+      { name: 'roles', theme: 'light' },
+      { name: 'voices', theme: 'light' },
+      { name: 'queue', theme: 'light' },
+    ];
+    for (const { name, theme } of targets) {
+      const page = await browser.newPage({ viewport: { width: 393, height: 873 }, deviceScaleFactor: 2, locale: 'zh-CN', colorScheme: theme });
       page.setDefaultTimeout(8000);
       page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
       await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
-      let playback = name === 'player' ? { id: book.chapters[0].audio, playing: true, position: 28_000 } : { id: '', playing: false, position: 0 };
+      let playback = ['player', 'player-dark', 'queue-sheet'].includes(name) ? { id: book.chapters[0].audio, playing: true, position: 28_000 } : { id: '', playing: false, position: 0 };
       await page.exposeFunction('readmeNative', async (id, action, raw) => {
         const payload = JSON.parse(raw || '{}');
         let result = true;
@@ -111,11 +124,21 @@ async function main() {
       await page.goto(origin);
       await page.waitForFunction(() => window.bajiaoEngine);
       const act = action => page.locator(`[data-act="${action}"]`).first().click();
-      if (['annotation', 'player', 'roles'].includes(name)) await act('book:' + book.id);
+      if (['annotation', 'player', 'player-dark', 'queue-sheet', 'roles'].includes(name)) await act('book:' + book.id);
       if (name === 'roles') await act('go:roles');
-      if (name === 'annotation' || name === 'player') {
+      if (['annotation', 'player', 'player-dark', 'queue-sheet'].includes(name)) {
+        if (name === 'queue-sheet') {
+          await page.evaluate(({ bookId, chapterIds, total }) => {
+            bajiaoEngine.state.tasks = [
+              { id: 'demo-producing', bookId, chapterId: chapterIds[3], status: 'running', phase: '正在合成语音', done: 5, total, created: Date.now() - 5000, prio: 2 },
+              { id: 'demo-queued', bookId, chapterId: chapterIds[4], status: 'queued', phase: '等待制作', done: 0, total, created: Date.now(), prio: 1 },
+            ];
+            renderApp();
+          }, { bookId: book.id, chapterIds: book.chapters.map(chapter => chapter.id), total: book.chapters[0].segments.length });
+        }
         await act('read:' + book.chapters[0].id);
         await act(name === 'annotation' ? 'go:annotated' : 'go:listen');
+        if (name === 'queue-sheet') await act('playerqueue');
       }
       if (name === 'voices') await act('go:voices');
       if (name === 'queue') {
@@ -131,6 +154,7 @@ async function main() {
       }
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(450);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme, `${name}: theme mismatch`);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: horizontal overflow`);
       await page.screenshot({ path: path.join(screenshots, name + '.png'), animations: 'disabled' });
       captures.push(name);

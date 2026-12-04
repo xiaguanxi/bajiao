@@ -36,18 +36,25 @@ Bajiao is an Android AI audiobook creator and player. It uses large language mod
 ## 界面预览
 
 <p align="center">
-  <img src="docs/images/screenshots/library.png" alt="芭蕉书架：管理导入的小说，继续上次收听" width="30%" />
+  <img src="docs/images/screenshots/library.png" alt="芭蕉书架：纸墨封面、管理导入的小说并继续上次收听" width="30%" />
   &nbsp;
-  <img src="docs/images/screenshots/annotation.png" alt="芭蕉标注页：逐句查看旁白、角色与朗读内容" width="30%" />
+  <img src="docs/images/screenshots/player.png" alt="芭蕉听书页：贴底播放器、逐句字幕、后续章节状态与倍速定时" width="30%" />
   &nbsp;
-  <img src="docs/images/screenshots/player.png" alt="芭蕉听书页：逐句字幕、播放进度、倍速与睡眠定时" width="30%" />
+  <img src="docs/images/screenshots/player-dark.png" alt="芭蕉夜读主题：深色听书页与柔和暖墨绿配色" width="30%" />
 </p>
 
-<p align="center"><sub>从书架出发，校对每一句，再把故事听下去。</sub></p>
+<p align="center"><sub>从书架出发，日间浅色与夜读深色自由切换，把故事听下去。</sub></p>
 
 <details>
-<summary><strong>更多界面：角色与音色、个人音色库、制作队列</strong></summary>
+<summary><strong>更多界面：标注校对、接下来队列、夜读书架、角色与音色、音色库、制作队列</strong></summary>
 <br />
+<p align="center">
+  <img src="docs/images/screenshots/annotation.png" alt="芭蕉标注页：逐句查看旁白、角色与朗读内容" width="30%" />
+  &nbsp;
+  <img src="docs/images/screenshots/queue-sheet.png" alt="接下来面板：在听书页直接查看与调度后续章节制作" width="30%" />
+  &nbsp;
+  <img src="docs/images/screenshots/library-dark.png" alt="夜读书架：深色主题下的书架与继续收听卡片" width="30%" />
+</p>
 <p align="center">
   <img src="docs/images/screenshots/roles.png" alt="角色与音色：查看角色背景并为角色绑定声音" width="30%" />
   &nbsp;
@@ -68,7 +75,8 @@ Bajiao is an Android AI audiobook creator and player. It uses large language mod
 | **建立自己的音色库** | 使用 MiMo 预设、导入 WAV / MP3 参考音频，或描述你想要的声音来设计音色。支持筛选与试听。 |
 | **决定故事怎么演绎** | 选择快速或导演模式，逐句修正说话人、情绪与朗读提示词；需要时单独重做一句。 |
 | **安排章节制作** | 查看进度，暂停、继续与重试，拖动调整优先级；恢复时复用已经完成的片段。 |
-| **随时接着听** | 原文、标注、听书三种模式；逐句字幕、播放断点、倍速、睡眠定时、后台播放与 WAV 导出。 |
+| **随时接着听** | 原文、标注、听书三种模式；贴底播放器与「接下来」面板随时查看和调度后续章节，支持边做边听、逐句字幕、断点续播、倍速、睡眠定时、后台播放与 WAV 导出。 |
+| **日间浅色与夜读模式** | 内置思源宋体排版与「跟随系统 / 浅色 / 夜读」外观切换，同步系统状态栏与启动窗口，夜间阅读与收听更柔和。 |
 
 ## 从文字到声音
 

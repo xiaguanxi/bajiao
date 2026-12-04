@@ -16,7 +16,7 @@ async function commitSettings(p,patch,credential){
 }
 function initializeSettings(){
  appUpdates=new BajiaoAppUpdates.Controller({call:(...args)=>device.call(...args),getEnabled:()=>engine.state.settings.autoCheckUpdates,saveEnabled:value=>commitSettings('appupdates',{autoCheckUpdates:value}),onChange:()=>{if(page==='about')render();},onAvailable:result=>toast('发现芭蕉 '+result.version+'，可在「设置 → 关于」下载更新。')});
- settingsUI=BajiaoSettingsUI.create({engine:()=>engine,configured:()=>configured,icon:I,icons:()=>lucide.createIcons({attrs:{width:20,height:20}}),render,go,toast,dialog:productionDialog,commit:commitSettings,updates:appUpdates,openProject:()=>device.call('openProject'),
+ settingsUI=BajiaoSettingsUI.create({engine:()=>engine,configured:()=>configured,icon:I,icons:()=>hydrateIcons(),render,go,toast,dialog:productionDialog,commit:commitSettings,updates:appUpdates,openProject:()=>device.call('openProject'),
  openHelpLink:link=>device.call('openHelpLink',{link}),
  listModels:(settings,credential)=>device.call('listModels',{provider:'llm',settings,credential}),
  test:async(p,settings,credential)=>{
@@ -158,7 +158,7 @@ function extendCatalog(direction){
  const anchor=direction<0?captureCatalogAnchor():null,rows=catalogWindow.grow(direction,innerHeight,list.firstElementChild?.offsetHeight||72);
  if(!rows.length)return;
  const fragment=document.createRange().createContextualFragment(rows.map(c=>catalogChapterRow(book(),c)).join(''));
- lucide.createIcons({root:fragment,attrs:{width:20,height:20}});
+ hydrateIcons(fragment);
  list.insertBefore(fragment,direction<0?list.firstChild:null);sizeCatalogTail();
  const viewport=document.getElementById('catalog-scroll');
  if(direction<0&&anchor){const row=catalogRow(anchor.id);if(row&&viewport)viewport.scrollTop+=row.getBoundingClientRect().top-anchor.top;}
@@ -368,11 +368,15 @@ function enhancePage(h,state){
  if(['tasks','task','detail','listen'].includes(page)){const waiting=state.tasks.filter(t=>t.networkWaiting&&t.status==='waiting'&&!t.pauseRequested);if(waiting.length)h=`<aside class="production-wait od-stack" role="status"><strong>${waiting.length} 个任务等待制作网络</strong><p>${E(engine.productionNetworkMessage())}。已完成进度保留。</p><div class="od-cluster"><button class="vc-btn secondary" data-act="productionnetworksettings">网络设置</button><button class="vc-btn secondary" data-act="resume:${E(waiting[0].id)}">继续本章</button></div></aside>`+h;}
  return h;
 }
+// Attributes derived from markup are applied before the DOM diff, so a patch never strips them in between.
+function prepareRendered(root){
+ const main=root.querySelector('.vc-main');if(main){main.classList.toggle('settings-main',!!settingsUI?.isPage(page));main.dataset.page=page;main.dataset.theme='light';main.classList.toggle('vc-voice-editing',page==='voices'&&voiceTab==='mine'&&voiceBatch);main.style.setProperty('--reader-font',(Number(engine.state.settings.readerFontSize)||16)+'px');main.style.setProperty('--reader-leading',Number(engine.state.settings.readerLineHeight)||1.6);}
+ root.querySelectorAll('button').forEach(button=>{if(!button.getAttribute('aria-label')){const text=button.textContent.trim(),title=button.getAttribute('title'),act=button.dataset.act||'';button.setAttribute('aria-label',title||text||({importbook:'导入小说',importvoices:'导入音色',playchapter:'播放',miniplaypause:'播放或暂停'}[act])||'打开操作');}});
+ root.querySelectorAll('[data-act].vc-card-clickable,[data-act].vc-transcript-line').forEach(el=>{el.tabIndex=0;el.setAttribute('role','button');});
+}
 function enhanceRendered(){
+ prepareRendered(document);
  document.body.classList.toggle('vc-catalog-open',page==='detail');
- const main=$('.vc-main');if(main){main.classList.toggle('settings-main',!!settingsUI?.isPage(page));main.dataset.page=page;main.dataset.theme='light';main.classList.toggle('vc-voice-editing',page==='voices'&&voiceTab==='mine'&&voiceBatch);main.style.setProperty('--reader-font',(Number(engine.state.settings.readerFontSize)||16)+'px');main.style.setProperty('--reader-leading',Number(engine.state.settings.readerLineHeight)||1.6);}
- document.querySelectorAll('button').forEach(button=>{if(!button.getAttribute('aria-label')){const text=button.textContent.trim(),title=button.getAttribute('title'),act=button.dataset.act||'';button.setAttribute('aria-label',title||text||({importbook:'导入小说',importvoices:'导入音色',playchapter:'播放',miniplaypause:'播放或暂停'}[act])||'打开操作');}});
- document.querySelectorAll('[data-act].vc-card-clickable,[data-act].vc-transcript-line').forEach(el=>{el.tabIndex=0;el.setAttribute('role','button');});
 
  if(page==='design'&&designJob&&designJob.bookId===bookId&&designJob.roleName===roleName){if(!candidate){const desc=$('#designDescription'),text=$('#designText');if(desc&&!desc.value)desc.value=designJob.description;if(text&&!text.value)text.value=designJob.text;}const button=$('[data-act="designsample"]');if(button)button.disabled=!!designJob.running;}
  updateSleep(miniPlayingState||{});if(speedModalOpen)syncSpeedUI(engine.state.settings.playbackSpeed||1);updatePreview(miniPlayingState||{});animateVoiceTabs();
@@ -420,7 +424,7 @@ function updatePreview(p){
   else button.innerHTML=icon+' '+label;
   button.setAttribute('aria-label',(loading?'正在合成试听':label+'试听')+' · '+(original.label||original.html.replace(/<[^>]*>/g,'').trim()));
  });
- if(changed)lucide.createIcons({attrs:{width:20,height:20}});
+ if(changed)hydrateIcons();
 }
 function sleepStatus(){const plan=engine?.state.sleepChapterPlan;return plan?.remaining>0?(plan.remaining===1?'本章后停止':plan.remaining+'章后停止'):sleepRemainingMs>0?fmt(sleepRemainingMs/1000):'';}
 function updateSleep(p){if(Number.isFinite(Number(p?.sleepRemainingMs)))sleepRemainingMs=Math.max(0,Number(p.sleepRemainingMs));const label=sleepStatus();document.querySelectorAll('[data-sleep-status]').forEach(el=>el.textContent=label);document.querySelectorAll('[data-act="sleepmenu"]').forEach(el=>{el.classList.toggle('active',!!label);el.setAttribute('aria-label',label?'定时：'+label:'睡眠定时');});const toggle=$('[data-act="togglesleep"]');if(toggle){toggle.setAttribute('aria-checked',String(!!label));const heading=toggle.closest('.vc-dialog')?.querySelector('h3');if(heading)heading.textContent=label?'定时已开启':'定时关闭';}document.querySelectorAll('[data-sleep-choice]').forEach(el=>{const chosen=!!label&&el.dataset.sleepChoice===String(engine?.state.settings.sleepTimer);el.classList.toggle('active',chosen);el.setAttribute('aria-pressed',String(chosen));});}
@@ -523,7 +527,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{const id=e.target.id;if(['voiceGender','voiceAge','voiceSource'].includes(id)){if(id==='voiceGender')voiceGender=e.target.value;if(id==='voiceAge')voiceAge=e.target.value;if(id==='voiceSource')voiceSource=e.target.value;voiceBatchIds=[];render();document.getElementById(id)?.focus({preventScroll:true});}});
 window.addEventListener('scroll',()=>{if(['raw','annotated'].includes(page)){clearTimeout(rememberReading.timer);rememberReading.timer=setTimeout(rememberReading,500);}});
 
-const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),I=n=>`<i data-lucide="${n}" aria-hidden="true"></i>`;
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),I=n=>`<i data-lucide="${n}" aria-hidden="true"></i>`,hydrateIcons=root=>BajiaoRenderKit.hydrateIcons(root);
 const B=(text,act,secondary=false,disabled=false)=>`<button class="vc-btn ${secondary?'secondary':''}" data-act="${E(act)}" ${disabled?'disabled':''}>${text}</button>`,L=(text,act)=>`<button class="vc-link" data-act="${E(act)}">${text}</button>`,T=(text,w=false)=>{const extraCls=w==='listened'?'vc-status-badge listened':w==='cleared'?'vc-status-badge cleared':'';const cls=w==='warn'||w===true?'warn':w==='running'?'running':'';return `<span class="vc-tag ${cls} ${extraCls}">${E(text)}</span>`;};
 function shelfHeader(state){
  const count=state.books.length,selectedCount=shelfSelected.filter(id=>state.books.some(b=>b.id===id)).length,allSelected=count>0&&selectedCount===count;
@@ -723,7 +727,7 @@ function updateScreen(markup,context){
   const active=document.activeElement;
   const importFocus=context===renderedModalContext&&active?.id&&active.matches('input,textarea,select')
     ?{id:active.id,start:active.selectionStart,end:active.selectionEnd}:null;
-  const template=document.createElement('template');template.innerHTML=markup;
+  const template=document.createElement('template');template.innerHTML=markup;prepareRendered(template.content);
   const overlays=Array.from(template.content.querySelectorAll('.vc-modal-overlay'));
   const modalMarkup=overlays.map(el=>el.outerHTML).join('');
   for(const overlay of overlays)overlay.remove();
@@ -744,7 +748,10 @@ function updateScreen(markup,context){
       const previous=content.querySelector('#transcriptPanel'),next=template.content.querySelector('#transcriptPanel');
       if(previous&&next)next.replaceWith(retainTranscript(previous,next));
     }
-    content.replaceChildren(template.content);
+    // Patch in place so progress ticks keep nodes, scroll positions and running transitions.
+    hydrateIcons(template.content);
+    if(sameContext)BajiaoRenderKit.morphChildren(content,template.content,el=>auditionButtonOriginals.has(el));
+    else content.replaceChildren(template.content);
     renderedContentMarkup=contentMarkup;renderedContentContext=context;
     if(sameContext)window.scrollTo({top:scrollY,behavior:'instant'});
   }
@@ -1190,7 +1197,7 @@ if (deleteConfirmBookId) {
 }
 modalHtml+=segmentPanelHtml();
 let __keepTop=null;try{const __p=document.getElementById('transcriptPanel');if(page==='listen'&&__p)__keepTop=__p.scrollTop;}catch(__e){}
-updateScreen(`<main data-page="${E(page)}" data-theme="light" class="vc-main ${miniHtml ? 'with-mini-player' : ''}${page==='listen' ? ' vc-main-listen' : ''}">${h}</main>${miniHtml}${page==='splitpreview'?'':['raw','annotated','listen','editseg'].includes(page)?modebar():nav()}${modalHtml}`,context);for(const f of formDraft){const el=document.getElementById(f.id);if(el){if(f.preserveValue)el.value=f.value;if(el.type==='checkbox'&&!el.hasAttribute('data-setting'))el.checked=f.checked;if(f.focused){el.focus({preventScroll:true});if(f.start!=null&&el.setSelectionRange)try{el.setSelectionRange(f.start,f.end);}catch(e){}}}}syncModalUI();const panelBody=document.getElementById('segment-panel-scroll');if(panelBody&&segmentPanel)panelBody.scrollTop=segmentPanel.scroll||0;syncFooterLayout();enhanceRendered();lucide.createIcons({attrs:{width:20,height:20}});try{fitMarquee();}catch(e){}
+updateScreen(`<main data-page="${E(page)}" data-theme="light" class="vc-main ${miniHtml ? 'with-mini-player' : ''}${page==='listen' ? ' vc-main-listen' : ''}">${h}</main>${miniHtml}${page==='splitpreview'?'':['raw','annotated','listen','editseg'].includes(page)?modebar():nav()}${modalHtml}`,context);for(const f of formDraft){const el=document.getElementById(f.id);if(el){if(f.preserveValue)el.value=f.value;if(el.type==='checkbox'&&!el.hasAttribute('data-setting'))el.checked=f.checked;if(f.focused){el.focus({preventScroll:true});if(f.start!=null&&el.setSelectionRange)try{el.setSelectionRange(f.start,f.end);}catch(e){}}}}syncModalUI();const panelBody=document.getElementById('segment-panel-scroll');if(panelBody&&segmentPanel)panelBody.scrollTop=segmentPanel.scroll||0;syncFooterLayout();enhanceRendered();hydrateIcons();try{fitMarquee();}catch(e){}
 try{if(pendingSeg!=null){const target=pendingSeg;pendingSeg=null;focusReadingSegment(target);}}catch(__e){}
 syncReadingPlayback(miniPlayingState);
 if(!keepForm&&['raw','annotated'].includes(page)&&!readingFocusRequested)followReadingPlayback(fromListening);
@@ -1492,7 +1499,7 @@ function syncDisplayedPlayback(p,forceFollow=false){
     syncSeekDisplay(position, duration, isStream);
   }
   const btn=$('#playBtn'),isPlay=active&&playbackIsActive(p);if(btn)btn.setAttribute('aria-label',isPlay?'暂停':'播放');
-  if(btn&&btn.dataset.playing!==String(isPlay)){btn.dataset.playing=String(isPlay);btn.innerHTML=`${I(isPlay?'pause':'play')}`;lucide.createIcons({root:btn,attrs:{width:20,height:20}});}
+  if(btn&&btn.dataset.playing!==String(isPlay)){btn.dataset.playing=String(isPlay);btn.innerHTML=`${I(isPlay?'pause':'play')}`;hydrateIcons(btn);}
   const curSpeed = engine?.state?.settings?.playbackSpeed || 1;
   if(document.activeElement!==$('#speedRange'))syncSpeedUI(curSpeed);
   const panel = document.getElementById('transcriptPanel');
@@ -2074,7 +2081,7 @@ setInterval(async()=>{
           miniBtn.title=isPlay?'暂停':'播放';
           miniBtn.setAttribute('aria-label',isPlay?'暂停':'播放');
           miniBtn.innerHTML=I(isPlay?'pause':'play');
-          lucide.createIcons({root:miniBtn,attrs:{width:20,height:20}});
+          hydrateIcons(miniBtn);
         }
       }
     }

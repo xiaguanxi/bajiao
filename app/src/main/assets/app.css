@@ -177,7 +177,6 @@ body {
     border-top: 1px solid var(--vc-line);
     display: flex;
     justify-content: space-around;
-    backdrop-filter: blur(12px);
 }
 
 #app .vc-nav button.active {
@@ -410,7 +409,7 @@ body {
     border: 1px solid var(--vc-line);
     background: var(--vc-paper);
     color: var(--vc-ink);
-    transition: all 0.2s ease;
+    transition: background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease, transform .2s ease;
 }
 
 #app .vc-tag.running {
@@ -613,7 +612,7 @@ body {
     background: var(--vc-paper);
     color: var(--vc-ink);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease;
     white-space: nowrap;
 }
 
@@ -798,9 +797,8 @@ body {
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+    /* No backdrop blur: a full-screen blur re-rasterizes the page on every frame on mid-range phones. */
+    background: rgba(0, 0, 0, 0.5);
     z-index: 1000;
     display: flex;
     align-items: flex-end;
@@ -853,7 +851,7 @@ body {
     background: var(--vc-paper);
     color: var(--vc-ink);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease;
 }
 
 #app .vc-episode-btn:hover {
@@ -1111,7 +1109,7 @@ body {
   padding: 6px 12px;
   border-radius: 20px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease;
 }
 #app .vc-link-tag.active {
   background: var(--vc-accent-subtle);
@@ -1540,9 +1538,11 @@ body {
 #app .vc-chapter > button.vc-tag{flex:0 0 auto;min-width:0;white-space:nowrap;align-self:center}
 
 /* 角色待确认时的引导按钮 */
-#app .vc-btn-attn{background:var(--vc-warm);color:var(--vc-warn);border:2px solid var(--vc-warn);animation:vcAttn 1.6s ease-in-out infinite}
+#app .vc-btn-attn{position:relative;background:var(--vc-warm);color:var(--vc-warn);border:2px solid var(--vc-warn)}
+/* Pulse a compositor-only ring; animating box-shadow repaints the button every frame. */
+#app .vc-btn-attn::after{content:'';position:absolute;inset:-2px;border-radius:inherit;box-shadow:0 0 0 4px rgba(154,94,38,.4);pointer-events:none;animation:vcAttn 1.6s ease-out infinite}
 #app .vc-btn-attn svg{width:1.2rem;height:1.2rem}
-@keyframes vcAttn{0%,100%{box-shadow:0 0 0 0 rgba(154,94,38,.45)}50%{box-shadow:0 0 0 9px rgba(154,94,38,0)}}
+@keyframes vcAttn{0%{opacity:.9;transform:scale(1)}70%,100%{opacity:0;transform:scale(1.08)}}
 
 /* 章节页底部阅读模式栏（复用主导航外观） */
 #app .vc-modebar{max-width:720px;margin-left:auto;margin-right:auto}

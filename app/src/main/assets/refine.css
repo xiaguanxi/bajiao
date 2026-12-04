@@ -19,13 +19,13 @@
 #app .vc-resume-banner .vc-resume-thumb{width:44px;height:60px;flex:none}
 #app .vc-resume-banner .vc-resume-thumb .vc-cover{height:100%!important;padding:0;border-radius:3px 7px 7px 3px;justify-content:center;align-items:center}
 #app .vc-resume-banner .vc-resume-thumb .vc-cover small{display:none}
-#app .vc-resume-banner .vc-resume-thumb .vc-cover b{font-size:11px!important;letter-spacing:1px!important;-webkit-line-clamp:2;text-align:center}
+#app .vc-resume-banner .vc-resume-thumb .vc-cover b{font-size:11px!important;letter-spacing:1px!important;padding:0 3px;-webkit-line-clamp:2;text-align:center;text-wrap:balance}
 #app .vc-resume-banner .vc-resume-thumb .vc-cover:before{display:none}
 #app .vc-resume-info{flex:1;gap:2px}
 #app .vc-resume-info strong{font-size:15px}
 #app .vc-resume-bar{display:block;height:3px;margin-top:6px;border-radius:3px;background:var(--vc-fill);overflow:hidden}
 #app .vc-resume-bar>i{display:block;height:100%;border-radius:3px;background:var(--vc-accent)}
-#app .vc-resume-banner .vc-btn{border-radius:22px;box-shadow:0 8px 16px -10px var(--vc-accent)}
+#app .vc-resume-banner .vc-btn{border-radius:22px;box-shadow:var(--vc-shadow-accent)}
 
 #app .vc-covers{gap:20px 14px}
 #app .vc-cover{border-radius:4px 12px 12px 4px;box-shadow:var(--vc-shadow-cover),inset 7px 0 0 rgba(0,0,0,.16),inset 8px 0 0 rgba(255,255,255,.1)}
@@ -40,9 +40,13 @@
 
 /* ---------- Bottom navigation and mini player: one surface lifted off the page ---------- */
 #app .vc-nav{border-top:0;background:var(--vc-paper);box-shadow:var(--vc-shadow-up)}
-#app .vc-nav button svg{transition:background-color var(--vc-dur-2) var(--vc-ease),box-shadow var(--vc-dur-2) var(--vc-ease)}
-#app .vc-nav button.active svg{border-radius:14px;background:var(--vc-soft);box-shadow:0 0 0 5px var(--vc-soft),12px 0 0 5px var(--vc-soft),-12px 0 0 5px var(--vc-soft)}
+#app .vc-nav button{isolation:isolate}
+#app .vc-nav button.active svg{background:none;box-shadow:none;border-radius:0}
+#app .vc-nav button:before{content:'';position:absolute;top:1px;left:50%;transform:translateX(-50%) scaleX(.75);width:56px;height:30px;border-radius:15px;background:var(--vc-soft);opacity:0;z-index:-1;pointer-events:none;transition:opacity var(--vc-dur-2) var(--vc-ease),transform var(--vc-dur-2) var(--vc-ease)}
+#app .vc-nav button.active:before{opacity:1;transform:translateX(-50%) scaleX(1)}
 #app .vc-mini-player{border-top:0;border-bottom:1px solid var(--vc-line);border-radius:18px 18px 0 0;box-shadow:var(--vc-shadow-up)}
+#app .vc-mini-progress{left:16px;right:16px;border-radius:0 0 2px 2px}
+#app .vc-mini-cover{font-family:var(--vc-serif);font-size:15px;font-weight:600;border-radius:8px;color:#fff}
 #app .vc-mini-player~.vc-nav{box-shadow:none}
 #app .vc-main:is([data-page=raw],[data-page=annotated])~.vc-mini-player{border-bottom:0;padding-bottom:max(6px,env(safe-area-inset-bottom))}
 
@@ -86,7 +90,7 @@
 #app .vc-main-listen .vc-ctlbar{display:flex!important;align-items:center;justify-content:space-between!important;height:auto!important;gap:0!important;margin:0 2px 6px!important;padding:0!important}
 #app .vc-main-listen .vc-ctlbar .vc-ctl{width:48px!important;height:48px!important;padding:0}
 #app .vc-main-listen .vc-ctlbar .vc-ctl svg{width:26px;height:26px}
-#app .vc-main-listen .vc-ctlbar .vc-ctl.primary{width:64px!important;height:64px!important;box-shadow:0 10px 22px -8px var(--vc-accent)}
+#app .vc-main-listen .vc-ctlbar .vc-ctl.primary{width:64px!important;height:64px!important;box-shadow:var(--vc-shadow-accent)}
 #app .vc-main-listen .vc-ctlbar .vc-ctl.primary svg{width:28px;height:28px}
 #app .vc-main-listen .vc-ctlbar .vc-seek-step{flex:0 0 48px;width:48px;height:48px;color:var(--vc-text)}
 #app .vc-main-listen .vc-ctlbar .vc-seek-step svg{width:28px;height:28px}
@@ -104,9 +108,11 @@
 #app .vc-main-listen .vc-transcript-line.active .vc-transcript-text{font-family:var(--vc-serif);font-weight:600;font-size:1.12rem;line-height:1.7;color:var(--vc-text)}
 #app .vc-main-listen .vc-transcript-line>small{display:none}
 #app .vc-main-listen .vc-transcript-line.is-pending{opacity:.38}
-#app .vc-transcript-gap{display:flex;align-items:center;gap:8px;margin:4px 12px;padding:10px 0 4px;border-top:1px dashed var(--vc-line);color:var(--vc-accent)}
+#app .vc-transcript-gap{display:flex;align-items:center;gap:8px;margin:4px 12px;padding:10px 0 4px;border-top:1px dashed var(--vc-line);color:var(--vc-muted)}
+#app .vc-transcript-gap.is-active{color:var(--vc-accent)}
 #app .vc-transcript-gap small{color:inherit;font-size:12px}
-#app .vc-transcript-gap:before{content:'';flex:none;width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:vcSpin 1s linear infinite}
+#app .vc-transcript-gap:before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55}
+#app .vc-transcript-gap.is-active:before{width:12px;height:12px;background:none;opacity:1;border:2px solid currentColor;border-right-color:transparent;animation:vcSpin 1s linear infinite}
 @keyframes vcSpin{to{transform:rotate(360deg)}}
 
 /* ---------- Listen: 接下来 / 全部章节 sheet ---------- */

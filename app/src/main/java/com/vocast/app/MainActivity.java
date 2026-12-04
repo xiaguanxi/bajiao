@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
     private void forwardNav(String nav){if(web==null||nav==null)return;final String js="window.__applyInitialNav&&window.__applyInitialNav('"+nav.replace("'","")+"')";web.post(()->{if(web!=null)web.evaluateJavascript(js,null);});}
     @Override public void onCreate(Bundle state){super.onCreate(state);appSession=AppSession.open();vault=new SecretStore(this);audio=new AudioFiles(new File(getFilesDir(),"audio"));store=new AtomicFile(new File(getFilesDir(),"state.json"));snapshots=new SnapshotStore(getFilesDir());
         if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){try{File f=new File(getFilesDir(),"credentials-import.json");if(f.isFile()){vault.save(new JSONObject(new String(AudioFiles.read(f,100000),StandardCharsets.UTF_8)));if(!f.delete())throw new IOException("Credential import cleanup failed");}}catch(Exception e){android.widget.Toast.makeText(this,"测试配置导入失败",android.widget.Toast.LENGTH_SHORT).show();}}
-        web=new WebView(this);setContentView(web);applyAppearance(getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE).getBoolean(APPEARANCE_DARK,systemNight()),false);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);settings.setTextZoom(100);
+        web=new WebView(this);setContentView(web);applyAppearance(startupDark(),null);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);settings.setTextZoom(100);
         if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)WebView.setWebContentsDebuggingEnabled(true);
         web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}@Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){Uri uri=r.getUrl();if(!"app.bajiao.local".equals(uri.getHost()))return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));String path=uri.getPath();if(path==null||path.contains(".."))return null;if("/brand-icon.png".equals(path))return brandIconResponse();path=path.equals("/")?"index.html":path.substring(1);try{String mime=path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".jpg")?"image/jpeg":path.endsWith(".png")?"image/png":path.endsWith(".woff2")?"font/woff2":"text/html";return new WebResourceResponse(mime,"UTF-8",getAssets().open(path));}catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not found",null,new ByteArrayInputStream(new byte[0]));}}});
         web.addJavascriptInterface(new Bridge(),"Native");web.loadUrl("https://app.bajiao.local/index.html");
@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
                 switch(action){
                     case "networkState":result=productionNetworkState();break;
                     case "openProject":runOnUiThread(()->openProject(id));return;
-                    case "setAppearance":{boolean dark=p.optBoolean("dark");runOnUiThread(()->applyAppearance(dark,true));result=true;break;}
+                    case "setAppearance":{boolean dark=p.optBoolean("dark");String mode=p.optString("mode",dark?"dark":"light");runOnUiThread(()->applyAppearance(dark,mode));result=true;break;}
                     case "openHelpLink":{String url=HelpLinks.url(p.getString("link"));runOnUiThread(()->openHelpLink(id,url));return;}
                     case "checkAppUpdate":result=checkAppUpdate(p.optBoolean("automatic"));break;
                     case "openAppUpdate":{String url=p.getString("url");if(!AppUpdates.allowedDownload(url))throw new IOException("无效的安装包下载地址");runOnUiThread(()->openAppUpdate(id,url));return;}
@@ -260,10 +260,18 @@ public class MainActivity extends Activity {
         return result;
     }
     private void openAppUpdate(String id,String url){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));reply(id,true,null);}catch(ActivityNotFoundException|SecurityException e){reply(id,null,error("无法打开下载链接，请确认已安装可用的浏览器。"));}}
-    private static final String APPEARANCE_PREFS="appearance",APPEARANCE_DARK="dark";
+    private static final String APPEARANCE_PREFS="appearance",APPEARANCE_DARK="dark",APPEARANCE_MODE="mode";
     private boolean systemNight(){return (getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
-    // The page owns the theme; native mirrors it on the WebView backdrop and system bars and remembers it for the next cold start.
-    private void applyAppearance(boolean dark,boolean remember){
+    private boolean startupDark(){
+        android.content.SharedPreferences prefs=getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE);
+        String mode=prefs.getString(APPEARANCE_MODE,"");
+        if("dark".equals(mode))return true;
+        if("light".equals(mode))return false;
+        if("system".equals(mode))return systemNight();
+        return prefs.getBoolean(APPEARANCE_DARK,systemNight());
+    }
+    // The page owns the theme; native mirrors it on the WebView backdrop and system bars and remembers the mode for the next cold start.
+    private void applyAppearance(boolean dark,String mode){
         int color=dark?0xff121614:0xfff8f7f2;
         if(web!=null)web.setBackgroundColor(color);
         Window window=getWindow();window.setStatusBarColor(color);window.setNavigationBarColor(color);
@@ -275,7 +283,7 @@ public class MainActivity extends Activity {
             View decor=window.getDecorView();int flags=decor.getSystemUiVisibility(),light=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             decor.setSystemUiVisibility(dark?flags&~light:flags|light);
         }
-        if(remember)getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE).edit().putBoolean(APPEARANCE_DARK,dark).apply();
+        if(mode!=null)getSharedPreferences(APPEARANCE_PREFS,MODE_PRIVATE).edit().putBoolean(APPEARANCE_DARK,dark).putString(APPEARANCE_MODE,mode).apply();
     }
     private void openProject(String id){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT_URL)).addCategory(Intent.CATEGORY_BROWSABLE));reply(id,true,null);}catch(ActivityNotFoundException|SecurityException e){reply(id,null,error("无法打开项目地址，请确认已安装可用的浏览器。"));}}
     private void openHelpLink(String id,String url){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));reply(id,true,null);}catch(ActivityNotFoundException|SecurityException e){reply(id,null,error("无法打开官网，请确认已安装浏览器，或复制说明中的网址。"));}}

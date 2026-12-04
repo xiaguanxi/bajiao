@@ -372,9 +372,9 @@ function enhancePage(h,state){
 // 外观: settings.appTheme is system | light | dark. "system" follows the WebView's prefers-color-scheme,
 // which tracks Android night mode through the values-night window theme.
 const systemDark=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):null;
-let appliedTheme='';
+let appliedTheme='',appliedThemeMode='';
 function themeName(){const pref=engine?.state?.settings?.appTheme;return pref==='dark'||pref==='light'?pref:systemDark?.matches?'dark':'light';}
-function applyTheme(){const name=themeName();if(name!==appliedTheme){appliedTheme=name;document.documentElement.dataset.theme=name;device.call('setAppearance',{dark:name==='dark'}).catch(()=>{});}return name;}
+function applyTheme(){const name=themeName(),pref=engine?.state?.settings?.appTheme,mode=pref==='dark'||pref==='light'?pref:'system';if(name!==appliedTheme||mode!==appliedThemeMode){appliedTheme=name;appliedThemeMode=mode;document.documentElement.dataset.theme=name;device.call('setAppearance',{dark:name==='dark',mode}).catch(()=>{});}return name;}
 systemDark?.addEventListener?.('change',()=>{if(engine)applyTheme();});
 function prepareRendered(root){
  const main=root.querySelector('.vc-main');if(main){main.classList.toggle('settings-main',!!settingsUI?.isPage(page));main.dataset.page=page;main.dataset.theme=applyTheme();main.classList.toggle('vc-voice-editing',page==='voices'&&voiceTab==='mine'&&voiceBatch);main.style.setProperty('--reader-font',(Number(engine.state.settings.readerFontSize)||16)+'px');main.style.setProperty('--reader-leading',Number(engine.state.settings.readerLineHeight)||1.6);}
@@ -1102,9 +1102,10 @@ if (page !== 'listen' && page !== 'splitpreview' && playingBookId && playingChap
       pct = dur > 0 ? Math.min(100, Math.round((pos / dur) * 100)) : 0;
     }
     const isPlaying = playbackIsActive(miniPlayingState);
+    const mCoverColor = /^#[a-f0-9]{6}$/i.test(mBook?.coverColor || '') ? mBook.coverColor : COVER_STYLES[0].color;
     miniHtml = `<div class="vc-mini-player" data-act="minigolisten">
       <div class="vc-mini-progress"><div class="vc-mini-progress-bar" style="width:${pct}%"></div></div>
-      <div class="vc-mini-cover" aria-hidden="true">${E((mBook.name || 'V').slice(0,1))}</div>
+      <div class="vc-mini-cover" aria-hidden="true" style="background:${mCoverColor}">${E((mBook.name || 'V').slice(0,1))}</div>
       <div class="vc-mini-info">
         <div class="vc-mini-title">${E(mChap.title)}</div>
         <div class="vc-mini-sub">${E(mBook.name)}</div>
@@ -1366,7 +1367,7 @@ function streamHtml(b,c){
   let gapShown=false;
   const lines=(c.segments||[]).map((s,index)=>{
     const ok=!!(s.audio&&s.audio!=='skip'),skipped=!!(s.skip||s.isAd||s.speaker==='广告'||s.audio==='skip'),pending=!skipped&&!ready.includes(s);
-    let gap='';if(pending&&!gapShown){gapShown=true;gap='<div class="vc-transcript-gap" data-segstream="gap" role="status"><small>'+(task?.status==='running'?'正在合成第 '+(index+1)+' 句，合成完自动接着播':task?.status==='queued'?'排队中，轮到本章后开始合成':'后续句子尚未合成')+'</small></div>';}
+    let gap='';if(pending&&!gapShown){gapShown=true;gap='<div class="vc-transcript-gap'+(task?.status==='running'?' is-active':'')+'" data-segstream="gap" role="status"><small>'+(task?.status==='running'?'正在合成第 '+(index+1)+' 句，合成完自动接着播':task?.status==='queued'?'排队中，轮到本章后开始合成':'后续句子尚未合成')+'</small></div>';}
     return gap+'<div class="vc-transcript-line'+(s.speaker&&s.speaker!=='旁白'?' is-dialogue':'')+(skipped?' is-skip':'')+(pending?' is-pending':'')+'" data-act="streamsegment:'+s.id+'" data-segstream="'+s.id+'"><span class="vc-transcript-speaker">'+E(s.speaker||'旁白')+'</span><span class="vc-transcript-text">'+E(s.text||'')+'</span><small>'+(ok?(ready.includes(s)?'连续可播':'已生成，等待前句'):skipped?'跳过':'制作中')+'</small></div>';
   }).join('');
   return '<div class="vc-lyric vc-transcript-panel" id="transcriptPanel" role="region" aria-label="边做边听 · 已完成 '+done+' / '+total+' 句">'+lines+'</div>';
@@ -2090,7 +2091,7 @@ document.addEventListener('pointerdown',event=>{
  const sheet=event.target.closest('.vc-player-sheet');
  if(sheet){if(!event.target.closest('.vc-sheet-grab,.vc-sheet-heading')||event.target.closest('button,input,select,textarea'))return;sheetGesture={kind:'sheet',el:sheet,id:event.pointerId,y:event.clientY,at:performance.now(),dy:0};sheet.style.transition='none';return;}
  const dock=page==='listen'&&!hasModal()?event.target.closest('.vc-dock'):null;
- if(dock&&!event.target.closest('button,input'))sheetGesture={kind:'dock',el:dock,id:event.pointerId,y:event.clientY,at:performance.now(),dy:0};
+ if(dock&&!event.target.closest('button:not(.vc-dock-status),input'))sheetGesture={kind:'dock',el:dock,id:event.pointerId,y:event.clientY,at:performance.now(),dy:0};
 },{passive:true});
 document.addEventListener('pointermove',event=>{
  const g=sheetGesture;if(!g||event.pointerId!==g.id)return;g.dy=event.clientY-g.y;

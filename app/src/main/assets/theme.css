@@ -30,6 +30,7 @@
  --vc-shadow-2:0 1px 2px rgba(31,51,41,.05),0 8px 24px -10px rgba(31,51,41,.20);
  --vc-shadow-up:0 -1px 0 rgba(31,51,41,.05),0 -10px 28px -14px rgba(31,51,41,.24);
  --vc-shadow-cover:0 1px 2px rgba(0,0,0,.08),0 12px 22px -12px rgba(20,40,30,.55);
+ --vc-shadow-accent:0 10px 22px -8px rgba(40,79,61,.5);
  --vc-highlight:transparent;--vc-card-line:transparent;
  --vc-fill:#efede5;--vc-seek-buffer:rgba(40,79,61,.26);
  /* Shape and motion */
@@ -66,6 +67,7 @@
  --vc-shadow-2:0 1px 2px rgba(0,0,0,.4),0 10px 26px -10px rgba(0,0,0,.6);
  --vc-shadow-up:0 -1px 0 rgba(255,255,255,.04),0 -12px 30px -12px rgba(0,0,0,.7);
  --vc-shadow-cover:0 1px 2px rgba(0,0,0,.4),0 12px 24px -12px rgba(0,0,0,.8);
+ --vc-shadow-accent:0 10px 22px -8px rgba(0,0,0,.65);
  --vc-highlight:rgba(255,255,255,.045);--vc-card-line:rgba(255,255,255,.04);
  --vc-fill:#252d29;--vc-seek-buffer:rgba(143,191,165,.3);
 }

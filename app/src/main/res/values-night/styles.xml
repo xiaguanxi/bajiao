@@ -1,0 +1,9 @@
+<resources>
+    <!-- Night variant: a dark window before the page loads, and prefers-color-scheme: dark inside the WebView. -->
+    <style name="BaseAppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item><item name="android:colorAccent">#8fbfa5</item>
+        <item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#121614</item>
+        <item name="android:navigationBarColor">#121614</item><item name="android:windowBackground">@color/bajiao_night_background</item><item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="AppTheme" parent="BaseAppTheme"/>
+</resources>

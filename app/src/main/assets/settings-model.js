@@ -7,6 +7,7 @@ const PRESETS=Object.freeze(['默认嗓音','冰糖','茉莉','苏打','白桦',
 const DEFAULT_VOICES=Object.freeze({narrator:'preset:白桦',maleLead:'preset:苏打',femaleLead:'preset:冰糖'});
 const defaults={settingsVersion:VERSION,wifiOnlyProduction:false,llmBase:'',llmModel:'',llmProtocol:'openai',voiceAdoptionMode:'auto',speakerUncertaintyMode:'narrator',roleMergeMode:'auto',usePresets:false,llmRetries:3,ttsRetries:3,speakerThreshold:0.5,autoDeletePlayed:false,keepRecentCount:2,autoProduceCount:2,playbackSpeed:1,sleepTimer:0,autoProduceUpcoming:true,readerFontSize:16,readerLineHeight:1.6,taskParallel:1,ttsParallel:2,splitRule:'auto',splitCustom:'',promptMode:'director',connectTimeoutSeconds:30,responseTimeoutSeconds:240,defaultVoices:DEFAULT_VOICES};
 defaults.autoCheckUpdates=true;
+defaults.appTheme='system';
 defaults.ttsContentRejectedMode='review';
 Object.assign(defaults,{llmProvider:'other',llmProviderName:'',llmModels:[]});
 Object.defineProperty(defaults,'retries',{get(){return this.llmRetries;}});
@@ -18,7 +19,7 @@ const PAGE_KEYS=Object.freeze({
  productionpolicy:['wifiOnlyProduction','taskParallel','ttsParallel','connectTimeoutSeconds','responseTimeoutSeconds'],
  quality:['llmRetries','ttsRetries','ttsContentRejectedMode'],
  playbackpolicy:['playbackSpeed','autoProduceUpcoming','autoProduceCount'],
- readerpolicy:['readerFontSize','readerLineHeight'],importpolicy:['splitRule','splitCustom'],
+ readerpolicy:['appTheme','readerFontSize','readerLineHeight'],importpolicy:['splitRule','splitCustom'],
  storagepolicy:['autoDeletePlayed','keepRecentCount']
 });
 const SPLIT_RULES=['auto','chapter_cn','volume_cn','special_cn','chapter_en','number_dot','paren_num','bare_num','bare_cn_num','num_chapter','custom'];
@@ -38,6 +39,7 @@ function normalize(saved={},legacySpeed){
  const speed=Number(legacySpeed??s.playbackSpeed);s.playbackSpeed=Number.isFinite(speed)&&speed>=0.5&&speed<=3?speed:1;
  if(![16,18,20,22,24].includes(Number(s.readerFontSize)))s.readerFontSize=16;else s.readerFontSize=Number(s.readerFontSize);
  if(![1.6,1.9,2.2].includes(Number(s.readerLineHeight)))s.readerLineHeight=1.6;else s.readerLineHeight=Number(s.readerLineHeight);
+ if(!['system','light','dark'].includes(s.appTheme))s.appTheme='system';
  if(!['fast','director'].includes(s.promptMode))s.promptMode=DEFAULTS.promptMode;
  if(!PROTOCOLS.some(([id])=>id===s.llmProtocol))s.llmProtocol='openai';
  if(!PROVIDERS.some(p=>p.id===s.llmProvider))s.llmProvider='other';

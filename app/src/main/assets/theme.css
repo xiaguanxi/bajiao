@@ -1,0 +1,56 @@
+/* 芭蕉 color tokens: the only place palette values live.
+   Light is the default; :root[data-theme=dark] is the 夜读 theme.
+   Components use these variables and never hardcode colors. */
+:root{
+ color-scheme:light;
+ --vc-root-bg:#f8f7f2;
+ --prototype-focus:#24583e;
+ --shelf-danger:#a32d29;
+ --chapter-manage-danger:#a32d29;
+}
+#app{
+ --vc-bg:#f8f7f2;--vc-paper:#fffefa;--vc-text:#243b31;--vc-muted:#6c776f;--vc-line:#e1e5dc;
+ --vc-accent:#284f3d;--vc-on:#fffef9;--vc-soft:#eaf0e6;--vc-warn:#9a5e26;--vc-warm:#f5ecdf;
+ /* Status colors */
+ --vc-danger:#a32d29;--vc-danger-vivid:#e04b4b;--vc-danger-press:#c63939;
+ --vc-danger-bg:#fae2e0;--vc-danger-soft:#fff6f5;--vc-danger-line:#f2ccc9;--vc-danger-tint:rgba(220,68,55,.05);
+ --vc-alert:#a83a00;--vc-alert-soft:rgba(217,83,30,.12);--vc-alert-line:rgba(217,83,30,.28);--vc-alert-strong:rgba(217,83,30,.5);
+ --vc-info:#1a5c9a;--vc-info-soft:rgba(43,114,186,.12);--vc-info-line:rgba(43,114,186,.35);
+ --vc-success:#2e7d32;--vc-success-soft:rgba(46,125,50,.12);--vc-success-line:rgba(46,125,50,.25);
+ --vc-neutral:#546e7a;--vc-neutral-soft:rgba(120,144,156,.12);--vc-neutral-line:rgba(120,144,156,.25);
+ /* Neutral fills */
+ --vc-track:rgba(0,0,0,.06);--vc-switch-off:#cbd5c8;--vc-glass:#ffffff70;
+ --vc-hero-glow:#dce8d86b;--vc-hero-bg:#f0f3ec;
+ /* Covers keep their chosen color; dark mode only dims them. */
+ --vc-cover-filter:none;
+ /* Reading surfaces (原文 / 标注) */
+ --vc-reader-bg:#fcfaf5;--vc-reader-ink:#20251f;--vc-reader-line:#dddcd3;--vc-reader-sub:#62685e;--vc-reader-panel:#fff;
+}
+#app .vc-segment-sheet{--vc-muted:#536359;--vc-sub:#536359;--vc-line:#ccd6cd}
+#app .vc-player-sheet{--vc-bg:#f6f7f2;--vc-line:#dfe4da}
+
+/* 夜读: warm ink-green, no pure black or white, accent lightened for contrast. */
+:root[data-theme=dark]{
+ color-scheme:dark;
+ --vc-root-bg:#121614;
+ --prototype-focus:#8fbfa5;
+ --shelf-danger:#f0887c;
+ --chapter-manage-danger:#f0887c;
+}
+:root[data-theme=dark] #app{
+ --vc-bg:#121614;--vc-paper:#1b211e;--vc-text:#e6e4dc;--vc-muted:#9aa39b;--vc-line:#2b332f;
+ --vc-accent:#8fbfa5;--vc-on:#0f1f18;--vc-soft:#213129;--vc-warn:#e0a96d;--vc-warm:#2e251b;
+ --vc-danger:#f0887c;--vc-danger-vivid:#d9574d;--vc-danger-press:#bf4a41;
+ --vc-danger-bg:#3d2422;--vc-danger-soft:#2a1d1c;--vc-danger-line:#5a3431;--vc-danger-tint:rgba(240,136,124,.07);
+ --vc-alert:#f0a06a;--vc-alert-soft:rgba(240,160,106,.14);--vc-alert-line:rgba(240,160,106,.32);--vc-alert-strong:rgba(240,160,106,.55);
+ --vc-info:#8fb8e6;--vc-info-soft:rgba(143,184,230,.14);--vc-info-line:rgba(143,184,230,.35);
+ --vc-success:#8fcf93;--vc-success-soft:rgba(143,207,147,.13);--vc-success-line:rgba(143,207,147,.3);
+ --vc-neutral:#a7b6bd;--vc-neutral-soft:rgba(167,182,189,.12);--vc-neutral-line:rgba(167,182,189,.25);
+ --vc-track:rgba(255,255,255,.08);--vc-switch-off:#3a4540;--vc-glass:rgba(255,255,255,.06);
+ --vc-hero-glow:rgba(143,191,165,.12);--vc-hero-bg:#18201c;
+ --vc-cover-filter:brightness(.86) saturate(.92);
+ --vc-reader-bg:#141917;--vc-reader-ink:#d9d6cc;--vc-reader-line:#2a312d;--vc-reader-sub:#959d95;--vc-reader-panel:#1b211e;
+}
+:root[data-theme=dark] #app .vc-segment-sheet{--vc-muted:#9aa39b;--vc-sub:#9aa39b;--vc-line:#2b332f}
+:root[data-theme=dark] #app .vc-player-sheet{--vc-bg:#121614;--vc-line:#2b332f}
+:root[data-theme=dark] #app :is(.vc-cover,.vc-cover-mini,.vc-mini-cover,.vc-cover-opt){filter:var(--vc-cover-filter)}

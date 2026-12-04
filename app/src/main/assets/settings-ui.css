@@ -22,7 +22,7 @@
 #app .settings-update-auto small{display:block;margin-top:4px;font-size:12px;line-height:1.5;color:var(--settings-muted)}
 #app .settings-update-auto:disabled{opacity:.6}
 #app .settings-update-auto:focus-visible{outline:2px solid var(--vc-accent);outline-offset:4px;border-radius:4px}
-#app .settings-update-switch{display:block;position:relative;width:40px;height:24px;flex:none;border-radius:20px;background:#cbd5c8}
+#app .settings-update-switch{display:block;position:relative;width:40px;height:24px;flex:none;border-radius:20px;background:var(--vc-switch-off)}
 #app .settings-update-switch:after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #173f2b15}
 #app .settings-update-auto[aria-checked=true] .settings-update-switch{background:var(--vc-accent)}
 #app .settings-update-auto[aria-checked=true] .settings-update-switch:after{left:19px}
@@ -33,7 +33,7 @@
 #app .settings-update-symbol{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:12px;background:var(--vc-soft);color:var(--vc-accent)}
 #app .settings-update-symbol svg{width:19px;height:19px}
 #app .settings-update-status{font-size:12px;line-height:1.6;margin:0;color:var(--settings-muted);overflow-wrap:anywhere}
-#app .settings-update-status.is-error{color:#a43d32}
+#app .settings-update-status.is-error{color:var(--vc-danger)}
 #app .settings-update-time{display:block;color:var(--settings-muted);font-size:11px;margin-top:4px}
 #app .settings-update-actions{display:flex;gap:10px;flex-wrap:wrap}
 #app .settings-update-actions .vc-btn{flex:1 1 140px;min-width:0;min-height:46px;border-radius:12px;font-size:14px;font-weight:550;scroll-margin-bottom:110px}
@@ -56,10 +56,10 @@
 #app .settings-input input{box-sizing:border-box;width:100%;min-width:0;min-height:46px;border:1px solid var(--vc-line);border-radius:9px;background:var(--vc-bg);padding:10px 12px;font:inherit;color:var(--vc-text);line-height:1.4}
 #app .settings-input>small{display:block;font-size:12px;color:var(--settings-muted);margin-top:7px}
 #app .settings-field-error:empty{display:none}
-#app .settings-field .settings-field-error{display:block;color:#a43d32;font-size:13px;line-height:1.5;margin:0;padding:0 16px 10px}
+#app .settings-field .settings-field-error{display:block;color:var(--vc-danger);font-size:13px;line-height:1.5;margin:0;padding:0 16px 10px}
 #app .settings-input .settings-field-error{padding:7px 0 0}
 #app .settings-field-error:empty{padding:0}
-#app .settings-input input[aria-invalid=true]{border-color:#a43d32}
+#app .settings-input input[aria-invalid=true]{border-color:var(--vc-danger)}
 #app .settings-model-block{padding:12px 16px}
 #app .settings-model-block input{box-sizing:border-box;width:100%;min-width:0;min-height:44px;border:1px solid var(--vc-line);border-radius:9px;background:var(--vc-bg);padding:10px 12px;font:inherit;font-size:14px;color:var(--vc-text)}
 #app .settings-header-row{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1fr) 44px;gap:8px;margin-bottom:10px;align-items:center}
@@ -107,10 +107,10 @@
 #app .settings-test .vc-btn{min-height:44px}
 #app .settings-test small{font-size:12px;color:var(--settings-muted)}
 #app .settings-test-result{padding:12px 16px;border-radius:12px;background:var(--vc-soft);margin-bottom:20px;overflow-wrap:anywhere;font-size:14px}
-#app .settings-test-result.is-error{background:#f8ebe6;color:#923a2d}
+#app .settings-test-result.is-error{background:var(--vc-danger-bg);color:var(--vc-danger)}
 #app .settings-test-result p{margin:6px 0}
 #app .settings-page-error:empty{display:none}
-#app .settings-page-error{color:#a43d32;font-size:14px;overflow-wrap:anywhere}
+#app .settings-page-error{color:var(--vc-danger);font-size:14px;overflow-wrap:anywhere}
 #app .settings-save.production-save{display:flex;position:fixed;left:var(--vc-page-gutter,20px);right:var(--vc-page-gutter,20px);max-width:656px;margin:0 auto;bottom:calc(var(--vc-nav-height,74px) + var(--vc-mini-height,0px) + 12px);z-index:9;align-items:center;gap:12px;padding:12px;border:1px solid var(--vc-line);border-radius:14px;background:var(--vc-paper,var(--vc-bg));box-shadow:0 4px 18px #173f2b0a}
 #app .settings-save>span{flex:1;font-size:12px;color:var(--settings-muted)}
 #app .settings-save>span:empty{display:none}
@@ -138,16 +138,16 @@
 #app .settings-about{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
 #app .settings-about>.settings-header{margin-bottom:14px}
 #app .settings-about>.settings-header h2{font-size:17px;font-weight:600}
-#app .settings-about-hero{position:relative;overflow:hidden;display:flex;align-items:center;flex-direction:column;padding:24px 20px 22px;border-radius:26px;background:radial-gradient(ellipse at 50% 0,#dce8d86b,transparent 75%),#f0f3ec;text-align:center}
+#app .settings-about-hero{position:relative;overflow:hidden;display:flex;align-items:center;flex-direction:column;padding:24px 20px 22px;border-radius:26px;background:radial-gradient(ellipse at 50% 0,var(--vc-hero-glow),transparent 75%),var(--vc-hero-bg);text-align:center}
 #app .settings-about-hero:before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.22;background:repeating-linear-gradient(112deg,transparent 0,transparent 43px,#78977c18 44px,transparent 45px)}
 #app .settings-about-hero>*{position:relative;z-index:1}
 #app .settings-about-icon{width:88px;height:88px;border-radius:23px;overflow:hidden;box-shadow:0 8px 20px #214a3823,0 0 0 1px #fff9}
 #app .settings-about-icon img{display:block;width:100%;height:100%;object-fit:cover}
 #app .settings-about-wordmark{display:flex;align-items:baseline;justify-content:center;gap:10px;margin:16px 0 4px}
 #app .settings-about-wordmark h1{font-family:"Noto Serif SC","Songti SC",SimSun,serif;font-size:30px;font-weight:700;line-height:1.4;letter-spacing:3px;margin:0}
-#app .settings-about-wordmark>span{font-size:10px;letter-spacing:2px;color:#6e846f}
-#app .settings-about-tagline{font-size:13px;line-height:1.8;color:#536952;margin:0}
-#app .settings-about-hero .settings-version{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;font-size:11px;line-height:1.5;color:#5c745c;margin-top:12px;padding:3px 10px;border:1px solid #d6e0d2;border-radius:20px;background:#ffffff70}
+#app .settings-about-wordmark>span{font-size:10px;letter-spacing:2px;color:var(--vc-muted)}
+#app .settings-about-tagline{font-size:13px;line-height:1.8;color:var(--vc-muted);margin:0}
+#app .settings-about-hero .settings-version{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;font-size:11px;line-height:1.5;color:var(--vc-muted);margin-top:12px;padding:3px 10px;border:1px solid var(--vc-line);border-radius:20px;background:var(--vc-glass)}
 #app .settings-project-link{display:flex;align-items:center;gap:12px;min-height:72px;padding:14px 16px;margin-top:0;border:1px solid var(--vc-line);border-radius:18px;background:var(--vc-paper);color:var(--vc-text);text-decoration:none;box-sizing:border-box;scroll-margin-bottom:110px}
 #app .settings-project-link>span{flex:1;min-width:0}
 #app .settings-project-link>.settings-project-symbol{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:11px;background:var(--vc-soft);color:var(--vc-accent)}
@@ -157,7 +157,7 @@
 #app .settings-project-link>svg{flex:none;color:var(--settings-muted)}
 #app .settings-project-link>svg:last-child{width:17px;height:17px}
 #app .settings-project-link:focus-visible{outline:2px solid var(--vc-accent);outline-offset:3px}
-#app .settings-about-footnote{margin:20px 0 4px;text-align:center;font-size:11px;line-height:1.7;letter-spacing:2px;color:#859081}
+#app .settings-about-footnote{margin:20px 0 4px;text-align:center;font-size:11px;line-height:1.7;letter-spacing:2px;color:var(--vc-muted)}
 @keyframes settings-update-spin{to{transform:rotate(360deg)}}
 #app .settings-update-card.is-checking .settings-update-symbol svg{animation:settings-update-spin 1.2s linear infinite}
 @media(max-width:374px){#app .settings-about-hero{padding:20px 16px 18px}#app .settings-about-icon{width:76px;height:76px;border-radius:20px}#app .settings-about-wordmark{margin-top:12px}#app .settings-update-card{padding:16px}}

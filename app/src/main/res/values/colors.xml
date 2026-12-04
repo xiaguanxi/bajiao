@@ -1,3 +1,4 @@
 <resources>
     <color name="bajiao_icon_background">#173F43</color>
+    <color name="bajiao_night_background">#121614</color>
 </resources>

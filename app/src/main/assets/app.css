@@ -12,14 +12,14 @@ html {
 html, body {
     margin: 0;
     min-height: 100%;
-    background: #f8f7f2;
+    background: var(--vc-root-bg);
     overflow-x: hidden;
 }
 
 body {
     /* Keep document scrolling as the sticky reader header's scroll container. */
     overflow-x: visible;
-    color-scheme: light;
+    /* color-scheme follows the theme on :root (theme.css). */
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
 }
@@ -413,16 +413,16 @@ body {
 }
 
 #app .vc-tag.running {
-    background: rgba(43, 114, 186, 0.12);
-    color: #1a5c9a;
-    border-color: rgba(43, 114, 186, 0.35);
+    background: var(--vc-info-soft);
+    color: var(--vc-info);
+    border-color: var(--vc-info-line);
     font-weight: 600;
 }
 
 #app .vc-tag.warn {
-    background: rgba(217, 83, 30, 0.1);
-    color: #c43d00;
-    border-color: rgba(217, 83, 30, 0.3);
+    background: var(--vc-alert-soft);
+    color: var(--vc-alert);
+    border-color: var(--vc-alert-line);
     font-weight: 600;
 }
 
@@ -670,7 +670,7 @@ body {
     font-size: 0.82rem;
     color: var(--vc-accent);
     font-weight: 600;
-    background: rgba(184, 91, 53, 0.08);
+    background: var(--vc-soft);
     padding: 2px 8px;
     border-radius: 999px;
 }
@@ -724,8 +724,8 @@ body {
     font-weight: 600;
     padding: 3px 8px;
     border-radius: 8px;
-    background: #fae2e0;
-    color: #b32d23;
+    background: var(--vc-danger-bg);
+    color: var(--vc-danger);
     white-space: nowrap;
 }
 
@@ -861,10 +861,10 @@ body {
 
 #app .vc-episode-btn.active {
     background: var(--vc-accent);
-    color: #ffffff;
+    color: var(--vc-on);
     border-color: var(--vc-accent);
     font-weight: 600;
-    box-shadow: 0 2px 8px rgba(184, 91, 53, 0.25);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 @keyframes vcFadeIn {
@@ -904,22 +904,22 @@ body {
 }
 
 #app .vc-btn.danger {
-    background: #e04b4b;
-    color: #ffffff;
-    border-color: #e04b4b;
+    background: var(--vc-danger-vivid);
+    color: #fff;
+    border-color: var(--vc-danger-vivid);
 }
 
 #app .vc-btn.danger:hover,
 #app .vc-btn.danger:active {
-    background: #c63939;
-    border-color: #c63939;
+    background: var(--vc-danger-press);
+    border-color: var(--vc-danger-press);
     opacity: 0.92;
 }
 
-#app .vc-link.danger{color:#c0392b;}
+#app .vc-link.danger{color:var(--vc-danger);}
 #app .vc-link.danger,
 #app [data-act^="deletevoice"].vc-link {
-    color: #e04b4b;
+    color: var(--vc-danger);
 }
 /* 迷你播放器 (全局常驻) */
 #app .vc-mini-player {
@@ -947,7 +947,7 @@ body {
   left: 0;
   right: 0;
   height: 2px;
-  background: rgba(184, 91, 53, 0.2);
+  background: var(--vc-track);
 }
 #app .vc-mini-progress-bar {
   height: 100%;
@@ -1055,7 +1055,7 @@ body {
 }
 #app .vc-sheet-opt.active {
   background: var(--vc-accent);
-  color: #fff;
+  color: var(--vc-on);
   border-color: var(--vc-accent);
   font-weight: 600;
 }
@@ -1155,7 +1155,7 @@ body {
 #app .vc-book-resume-btn {
   margin-top: 6px;
   background: var(--vc-accent);
-  color: #fff;
+  color: var(--vc-on);
   border: none;
   border-radius: 6px;
   padding: 6px 8px;
@@ -1170,14 +1170,14 @@ body {
 
 /* 章节状态徽标 */
 #app .vc-status-badge.listened {
-  background: rgba(46, 125, 50, 0.12);
-  color: #2e7d32;
-  border: 1px solid rgba(46, 125, 50, 0.25);
+  background: var(--vc-success-soft);
+  color: var(--vc-success);
+  border: 1px solid var(--vc-success-line);
 }
 #app .vc-status-badge.cleared {
-  background: rgba(120, 144, 156, 0.12);
-  color: #546e7a;
-  border: 1px solid rgba(120, 144, 156, 0.25);
+  background: var(--vc-neutral-soft);
+  color: var(--vc-neutral);
+  border: 1px solid var(--vc-neutral-line);
 }
 
 /* 存储管理页细节 */
@@ -1454,12 +1454,12 @@ body {
   height: 10px;
   border-radius: 5px;
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--vc-track);
   margin-bottom: 10px;
 }
 
 #app .vc-bar-segment.listened {
-  background: #2e7d32;
+  background: var(--vc-success);
 }
 
 #app .vc-bar-segment.unlistened {
@@ -1491,7 +1491,7 @@ body {
   display: inline-block;
 }
 
-#app .vc-dot.listened { background: #2e7d32; }
+#app .vc-dot.listened { background: var(--vc-success); }
 #app .vc-dot.unlistened { background: var(--vc-accent); }
 #app .vc-dot.other { background: #8d6e63; }
 
@@ -1608,12 +1608,12 @@ body {
     margin-left: auto;
     margin-right: auto;
 }
-#app .vc-alias-block { margin: 8px 0 4px; padding: 8px 10px; border: 1px dashed #cbb; border-radius: 8px; background: #fffdf7; }
-#app .vc-alias-head { font-size: 12px; color: #8a6d3b; margin-bottom: 6px; }
+#app .vc-alias-block { margin: 8px 0 4px; padding: 8px 10px; border: 1px dashed var(--vc-line); border-radius: 8px; background: var(--vc-paper); }
+#app .vc-alias-head { font-size: 12px; color: var(--vc-warn); margin-bottom: 6px; }
 #app .vc-alias-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
 #app .vc-alias-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
-#app .vc-alias-row > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; text-align: right; color: #888; }
-#app .vc-alias-list summary { font-size: 12px; color: #4a7; cursor: pointer; white-space: nowrap; }
+#app .vc-alias-row > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; text-align: right; color: var(--vc-muted); }
+#app .vc-alias-list summary { font-size: 12px; color: var(--vc-accent); cursor: pointer; white-space: nowrap; }
 #app .vc-alias-list p { font-size: 12px; line-height: 1.8; }
 
 /* Shared mobile layout: let content shrink, keep actions legible, reserve real footer height. */

@@ -19,7 +19,7 @@ test('app.js background and auto-produce upcoming logic', async (t) => {
   assert.ok(appJs.includes('async function syncProductionStatus'), 'syncProductionStatus defined');
   assert.ok(appJs.includes('device.productionStatus'), 'productionStatus IPC invoked');
 
-  // 4. 验证 UI 开关与 Banner 渲染
-  assert.ok(appJs.includes('vc-listening-prod-banner'), 'listening banner included in player');
+  // 4. 验证 UI 开关与播放器内的制作状态条
+  assert.ok(appJs.includes('vc-dock-status'), 'production status row included in the docked player');
   assert.ok(appJs.includes("go('playbackpolicy')"), 'listening shortcut opens the shared playback settings draft');
 });

@@ -38,7 +38,7 @@ const V=require('../app/src/main/assets/core.js');
   const act=a=>page.locator('[data-act="'+a+'"]').first().click(),mode=()=>page.locator('main').getAttribute('data-page');
   const selected=async(p,id,center=true)=>{
    await page.waitForFunction(({p,id})=>{const main=document.querySelector('main'),nodes=[...main.querySelectorAll('.vc-playing-segment')],attribute=p==='raw'?'data-rawseg':'data-seg';return main.dataset.page===p&&nodes.length&&nodes.every(node=>node.getAttribute(attribute)===String(id)&&node.getAttribute('aria-current')==='true');},{p,id});
-   if(center)await page.waitForFunction(()=>{const el=document.querySelector('.vc-playing-segment'),box=el.getBoundingClientRect(),nav=document.querySelector('.vc-nav').getBoundingClientRect(),mini=document.querySelector('.vc-mini-player')?.getBoundingClientRect(),middle=(box.top+box.bottom)/2;return middle>45&&middle<Math.min(nav.top,mini?.top??innerHeight)-8;});
+   if(center)await page.waitForFunction(()=>{const el=document.querySelector('.vc-playing-segment'),box=el.getBoundingClientRect(),nav=document.querySelector('.vc-nav')?.getBoundingClientRect(),mini=document.querySelector('.vc-mini-player')?.getBoundingClientRect(),middle=(box.top+box.bottom)/2;return middle>45&&middle<Math.min(nav?.top??innerHeight,mini?.top??innerHeight)-8;});
   };
   const shot=name=>page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
   await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.bajiaoEngine);await act('book:'+b.id);await act('read:'+whole.id);await act('playchapter');await page.waitForFunction(()=>document.querySelector('#playBtn')?.dataset.playing==='true');

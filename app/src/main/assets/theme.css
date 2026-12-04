@@ -25,6 +25,17 @@
  --vc-cover-filter:none;
  /* Reading surfaces (原文 / 标注) */
  --vc-reader-bg:#fcfaf5;--vc-reader-ink:#20251f;--vc-reader-line:#dddcd3;--vc-reader-sub:#62685e;--vc-reader-panel:#fff;
+ /* Elevation: light uses soft green-tinted shadows instead of borders. */
+ --vc-shadow-1:0 1px 2px rgba(31,51,41,.06),0 2px 6px -2px rgba(31,51,41,.08);
+ --vc-shadow-2:0 1px 2px rgba(31,51,41,.05),0 8px 24px -10px rgba(31,51,41,.20);
+ --vc-shadow-up:0 -1px 0 rgba(31,51,41,.05),0 -10px 28px -14px rgba(31,51,41,.24);
+ --vc-shadow-cover:0 1px 2px rgba(0,0,0,.08),0 12px 22px -12px rgba(20,40,30,.55);
+ --vc-highlight:transparent;--vc-card-line:transparent;
+ --vc-fill:#efede5;--vc-seek-buffer:rgba(40,79,61,.26);
+ /* Shape and motion */
+ --vc-radius-s:8px;--vc-radius-m:12px;--vc-radius-l:16px;--vc-radius-xl:24px;
+ --vc-ease:cubic-bezier(.2,.8,.2,1);--vc-dur-1:.12s;--vc-dur-2:.2s;--vc-dur-3:.28s;
+ --vc-serif:'BajiaoSerif','Noto Serif SC','Source Han Serif SC','Songti SC',serif;
 }
 #app .vc-segment-sheet{--vc-muted:#536359;--vc-sub:#536359;--vc-line:#ccd6cd}
 #app .vc-player-sheet{--vc-bg:#f6f7f2;--vc-line:#dfe4da}
@@ -50,6 +61,13 @@
  --vc-hero-glow:rgba(143,191,165,.12);--vc-hero-bg:#18201c;
  --vc-cover-filter:brightness(.86) saturate(.92);
  --vc-reader-bg:#141917;--vc-reader-ink:#d9d6cc;--vc-reader-line:#2a312d;--vc-reader-sub:#959d95;--vc-reader-panel:#1b211e;
+ /* Shadows barely read on dark; surfaces separate by lightness plus a top hairline. */
+ --vc-shadow-1:0 1px 2px rgba(0,0,0,.35);
+ --vc-shadow-2:0 1px 2px rgba(0,0,0,.4),0 10px 26px -10px rgba(0,0,0,.6);
+ --vc-shadow-up:0 -1px 0 rgba(255,255,255,.04),0 -12px 30px -12px rgba(0,0,0,.7);
+ --vc-shadow-cover:0 1px 2px rgba(0,0,0,.4),0 12px 24px -12px rgba(0,0,0,.8);
+ --vc-highlight:rgba(255,255,255,.045);--vc-card-line:rgba(255,255,255,.04);
+ --vc-fill:#252d29;--vc-seek-buffer:rgba(143,191,165,.3);
 }
 :root[data-theme=dark] #app .vc-segment-sheet{--vc-muted:#9aa39b;--vc-sub:#9aa39b;--vc-line:#2b332f}
 :root[data-theme=dark] #app .vc-player-sheet{--vc-bg:#121614;--vc-line:#2b332f}

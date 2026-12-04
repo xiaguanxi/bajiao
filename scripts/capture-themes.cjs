@@ -82,6 +82,19 @@ const SCREENS = {
     }, { bookId: book.id, chapterIds: book.chapters.map(chapter => chapter.id), total: book.chapters[0].segments.length });
     await act('go:tasks');
   },
+  stream: async ({ act, page, book }) => {
+    await page.evaluate(({ bookId, chapterIds, total }) => {
+      bajiaoEngine.state.tasks = [
+        { id: 'demo-stream', bookId, chapterId: chapterIds[2], status: 'running', phase: '正在合成语音', done: 7, total, created: Date.now() - 5000, prio: 3 },
+        { id: 'demo-next', bookId, chapterId: chapterIds[3], status: 'queued', phase: '等待制作', done: 0, total, created: Date.now(), prio: 2 },
+        { id: 'demo-confirm', bookId, chapterId: chapterIds[4], status: 'waiting', message: '2 个新角色还没有配音', done: 0, total, created: Date.now(), prio: 1 },
+      ];
+      renderApp();
+    }, { bookId: book.id, chapterIds: book.chapters.map(chapter => chapter.id), total: book.chapters[2].segments.length });
+    await act('book:' + book.id); await act('read:' + book.chapters[2].id); await act('makeandlisten');
+    await page.locator('main[data-page="listen"]').waitFor();
+  },
+  queue: async ({ act, page, book }) => { await SCREENS.stream({ act, page, book }); await act('playerqueue'); },
   settings: async ({ act }) => act('go:settings'),
   appearance: async ({ act }) => { await act('go:settings'); await act('go:readerpolicy'); },
 };

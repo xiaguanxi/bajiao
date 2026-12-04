@@ -42,7 +42,7 @@ const V=require('../app/src/main/assets/core.js');
   await page.evaluate(()=>{const e=bajiaoEngine,c=e.state.books[0].chapters[0];e.state.tasks=[{id:'running-fixture',bookId:e.state.books[0].id,chapterId:c.id,status:'running',done:10,total:65}];return e.persist();});
   assert.equal(await page.locator('.vc-task-strip,.vc-annotated-topbar,.vc-job-banner').count(),0);
   assert.equal(await page.locator('main .vc-panel,main .vc-note').count(),0);
-  assert.equal(await page.locator('[data-act="exportcur"],[data-act="repacecur"],main [data-act="go:listen"],main [data-act^="ignoreall:"]').count(),0);
+  assert.equal(await page.locator('[data-act="exportcur"],[data-act="repacecur"],main :not(.vc-modebar)>[data-act="go:listen"],main [data-act^="ignoreall:"]').count(),0);
   assert.equal(await page.locator('main [data-act="go:roles"]').count(),1);
   await page.evaluate(()=>{const e=bajiaoEngine;e.state.tasks=[];const c=e.state.books[0].chapters[0];c.segments[40].confidence=0;e.touch(c);return e.persist();});
   assert.equal(await page.locator('[data-act="nextissue"]').count(),1);await click('nextissue');assert.equal(await page.locator('[data-seg="40"]').evaluate(el=>el===document.activeElement),true);

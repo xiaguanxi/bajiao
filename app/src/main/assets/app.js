@@ -88,7 +88,7 @@ function segmentPanelHtml(){
 }
 document.addEventListener('input',event=>{const field=event.target;if(field.matches('[data-tts-prompt]')&&panelSegment()){segmentPromptDrafts.set(segmentAdvancedKey(book(),chapter(),panelSegment()),field.value);syncSegmentPromptDraft();}});
 let renderedListenSignature='';
-function listenSignature(){if(page!=='listen')return '';const c=chapter(),t=engine.state.tasks.find(t=>t.bookId===bookId&&t.chapterId===chapterId&&!['done','cancelled'].includes(t.status));return chapterId+'|'+c.audio+'|'+(c.audioTimeline?.audio||'')+'|'+(c.segments||[]).map(s=>s.audio+':'+s.qualityStatus+':'+s.skip).join(',')+'|'+t?.status+'|'+t?.done;}
+function listenSignature(){if(page!=='listen')return '';const c=chapter(),t=engine.state.tasks.find(t=>t.bookId===bookId&&t.chapterId===chapterId&&!['done','cancelled'].includes(t.status));return chapterId+'|'+c.audio+'|'+(c.audioTimeline?.audio||'')+'|'+(c.segments||[]).map(s=>s.audio+':'+s.qualityStatus+':'+s.skip).join(',')+'|'+t?.status+'|'+t?.done+'|'+engine.state.tasks.filter(x=>x.bookId===bookId).map(x=>x.id+':'+x.status+':'+x.done).join(',')+'|'+playerCatalogOpen+playerSheetTab;}
 function roleVoiceStatus(b,r){if(r.voice)return '已绑定';if(r.candidate)return '候选待确认';if(designJob?.running&&designJob.bookId===b.id&&designJob.roleName===r.name||engine.roleDesignJobs?.has(b.id+':role:'+r.name))return '设计中';if(r.suggestedVoice)return '匹配待确认';if(engine.state.tasks.some(t=>t.bookId===b.id&&t.status==='running'&&/匹配/.test(t.phase||'')))return '匹配中';return '未分配';}
 let voiceSearch='',voiceGender='all',voiceAge='all',voiceSource='all',readerOptionsOpen=false;
 let chooseTab='mine';
@@ -548,7 +548,7 @@ function annotationHeaderAction(){
 const top=t=>`<div class="vc-top"><button class="vc-icon" data-act="back" aria-label="返回">${I('arrow-left')}</button><h2 class="vc-marquee"><span>${E(t)}</span></h2>${page==='raw'?`<button class="vc-icon vc-reader-settings-entry" data-act="readersettings" aria-label="阅读设置">${I('sliders-horizontal')}</button>`:page==='annotated'?annotationHeaderAction():page==='detail'?`<button class="vc-info-entry" data-act="editbookinfo" aria-label="编辑书籍信息">${I('square-pen')}<span>编辑信息</span></button>`:'<span class="od-spacer" style="display:block;width:44px"></span>'}</div>`;
 // 阅读三页（原文/标注/听书）slim 头：sticky 置顶，向上滑展开（返回+书名/章名），向下滑收起只留细条
 function listenExportAction(){try{const b=book(),c=chapter();return c?.audio?`<button class="vc-icon" data-act="exportchapter:${E(b.id)}:${E(c.id)}" title="导出 WAV" aria-label="导出本章 WAV 音频">${I('download')}</button>`:'<span class="od-spacer" style="display:block;width:44px"></span>';}catch(e){return '<span class="od-spacer" style="display:block;width:44px"></span>';}}
-const slimTop=(bname,ctitle)=>`<div class="vc-top vc-slim-top"><button class="vc-icon" data-act="back" aria-label="返回">${I('arrow-left')}</button><div class="vc-slim-titles"><h2 class="vc-marquee"><span>${E(bname)}</span></h2><small class="vc-marquee"><span>${E(ctitle)}</span></small></div>${page==='raw'?`<button class="vc-icon vc-reader-settings-entry" data-act="readersettings" aria-label="阅读设置">${I('sliders-horizontal')}</button>`:page==='annotated'?annotationHeaderAction():page==='listen'?listenExportAction():'<span class="od-spacer" style="display:block;width:44px"></span>'}</div>`;
+const slimTop=(bname,ctitle,extra='')=>`<div class="vc-top vc-slim-top"><button class="vc-icon" data-act="back" aria-label="返回">${I('arrow-left')}</button><div class="vc-slim-titles"><h2 class="vc-marquee"><span>${E(bname)}</span></h2><small class="vc-marquee"><span>${E(ctitle)}</span></small></div>${page==='raw'?`<button class="vc-icon vc-reader-settings-entry" data-act="readersettings" aria-label="阅读设置">${I('sliders-horizontal')}</button>`:page==='annotated'?annotationHeaderAction():page==='listen'?listenExportAction():'<span class="od-spacer" style="display:block;width:44px"></span>'}${extra}</div>`;
 const menu=(icon,text,sub,act)=>`<button class="vc-menu" data-act="${act}">${I(icon)}<span>${text}<br><small>${sub}</small></span>${I('chevron-right')}</button>`;
 const field=(label,id,value,type='text')=>`<label class="vc-field">${label}<input id="${id}" type="${type}" value="${E(value)}" ${type==='password'?'autocomplete="off" placeholder="留空保留已保存密钥"':''}></label>`;
 const area=(label,id,value)=>`<label class="vc-field">${label}<textarea class="vc-form" id="${id}">${E(value)}</textarea></label>`;
@@ -708,11 +708,12 @@ function loadRoleProfiles(force=false){
  queueMicrotask(()=>{if(page==='roles'&&bookId===bid)render();});
 }
 function nav(){const pend=pendingConfirm();const active=['shelf','detail','splitpreview','roles','choose','make','editseg'].includes(page)?'shelf':['voices','voiceimport','voicedetail','design'].includes(page)?'voices':['tasks','task'].includes(page)?'tasks':'settings';return `<nav class="vc-nav" aria-label="主导航">${[['shelf','library','书架'],['voices','audio-lines','音色'],['tasks','list-checks','制作'],['settings','settings-2','设置']].map(([p,i,t])=>`<button class="${active===p?'active':''}" ${active===p?'aria-current="true"':''} data-act="go:${p}">${I(i)}${t}${p==='tasks'&&pend>0?`<span class="vc-nav-badge">${pend>99?'99+':pend}</span>`:''}</button>`).join('')}</nav>`;}
-function modebar(){return `<nav class="vc-nav vc-modebar" aria-label="阅读模式">${[['raw','原文'],['annotated','标注'],['listen','听书']].map(([p,n])=>`<button class="${page===p?'active':''}" data-act="go:${p}">${n}</button>`).join('')}</nav>`;}
+function modebar(){return `<nav class="vc-modebar" aria-label="阅读模式">${[['raw','原文'],['annotated','标注'],['listen','听书']].map(([p,n])=>`<button class="${page===p?'active':''}" ${page===p?'aria-current="page"':''} data-act="go:${p}">${n}</button>`).join('')}</nav>`;}
 function fitMarquee(){try{document.querySelectorAll('.vc-marquee').forEach(el=>{const over=el.scrollWidth>el.clientWidth+4;el.classList.toggle('scroll',over);if(over)el.style.setProperty('--mq',(-(el.scrollWidth-el.clientWidth))+'px');});}catch(e){}}
 let footerObserver=null,lastRenderedContext='',modalSession=null;
 let renderedModalMarkup='',renderedModalContext='';
 let renderedContentMarkup='',renderedContentContext='';
+let playerSheetTab='chapters';
 let seekDragging=false,seekRenderPending=false,seekCommitting=false,seekRequest=0;
 // Retain subtitle nodes during background production so highlighting and gestures survive.
 function retainTranscript(previous,next){
@@ -720,7 +721,7 @@ function retainTranscript(previous,next){
  for(const incoming of Array.from(next.children)){
   const row=rows.get(incoming.dataset.segstream);if(!row)continue;
   for(const key of ['act','start','end']){if(incoming.dataset[key]!=null)row.dataset[key]=incoming.dataset[key];else delete row.dataset[key];}
-  for(const name of ['is-dialogue','is-skip'])row.classList.toggle(name,incoming.classList.contains(name));
+  for(const name of ['is-dialogue','is-skip','is-pending'])row.classList.toggle(name,incoming.classList.contains(name));
   for(const selector of ['.vc-transcript-speaker','.vc-transcript-text','small']){
    const old=row.querySelector(selector),fresh=incoming.querySelector(selector);
    if(old&&fresh){if(old.textContent!==fresh.textContent)old.textContent=fresh.textContent;}
@@ -758,7 +759,7 @@ function updateScreen(markup,context){
     // Patch in place so progress ticks keep nodes, scroll positions and running transitions.
     hydrateIcons(template.content);
     if(sameContext)BajiaoRenderKit.morphChildren(content,template.content,el=>auditionButtonOriginals.has(el));
-    else content.replaceChildren(template.content);
+    else{content.replaceChildren(template.content);content.classList.remove('vc-enter');void content.offsetWidth;content.classList.add('vc-enter');}
     renderedContentMarkup=contentMarkup;renderedContentContext=context;
     if(sameContext)window.scrollTo({top:scrollY,behavior:'instant'});
   }
@@ -769,7 +770,9 @@ function updateScreen(markup,context){
     if(context===renderedModalContext&&modals.querySelector('.vc-segment-sheet')){
       for(const overlay of overlays){if(overlay.querySelector('.vc-segment-sheet')){overlay.style.animation='none';overlay.querySelector('.vc-segment-sheet').style.animation='none';}}
     }
-    modals.replaceChildren(...overlays);
+    const sameSheets=context===renderedModalContext&&modals.children.length===overlays.length&&overlays.length>0&&overlays.every((o,i)=>o.dataset.act===modals.children[i].dataset.act);
+    if(sameSheets){const fragment=document.createDocumentFragment();fragment.append(...overlays);hydrateIcons(fragment);BajiaoRenderKit.morphChildren(modals,fragment,el=>auditionButtonOriginals.has(el));}
+    else modals.replaceChildren(...overlays);
     renderedModalMarkup=modalMarkup;renderedModalContext=context;
   }
 }
@@ -856,7 +859,7 @@ function segmentQualityControls(b,c,s,showControls=true){
 function render(){if(!engine||taskDrag)return;if(page==='listen'&&seekDragging){seekRenderPending=true;return;}if(page==='detail'&&catalogSheet?.interacting&&!hasModal()&&!productionDialogClose){catalogRenderPending=true;return;}const panelScroll=document.getElementById('segment-panel-scroll');if(panelScroll&&segmentPanel)segmentPanel.scroll=panelScroll.scrollTop;const context=page==='detail'?['detail',bookId].join('|'):[page,bookId,chapterId,voiceId,roleName].join('|');const keepForm=lastRenderedContext===context,fromListening=lastRenderedContext?.startsWith('listen|'),readingFocusRequested=pendingSeg!=null;if(!keepForm)readingPlaybackEntry++;const catalogAnchor=keepForm&&page==='detail'?captureCatalogAnchor():null;const enteringCatalog=page==='detail'&&!keepForm;const formDraft=keepForm?Array.from(document.querySelectorAll('#screen input[id]:not([type=range]):not([type=hidden]), #screen textarea[id]')).map(el=>({id:el.id,value:el.value,preserveValue:!settingsUI?.isPage(page)&&(!el.hasAttribute('data-tts-prompt')||el.value!==el.defaultValue),checked:el.checked,focused:el===document.activeElement,start:el.selectionStart,end:el.selectionEnd})):[];lastRenderedContext=context;const state=engine.state;if(bookId){const b=state.books.find(b=>b.id===bookId);selected=b?selected.filter(id=>b.chapters.some(c=>c.id===id)):[];}const autoMode=state.settings?.voiceAdoptionMode==='auto';let h='';
 if(page==='design'&&designJob?.result&&designJob.bookId===bookId&&designJob.roleName===roleName&&!candidate)candidate=designJob.result;
 switch(page){
-case 'shelf':{let resumeBanner='';if(engine?.state?.lastPlayback){const lp=engine.state.lastPlayback;const rb=engine.state.books.find(b=>b.id===lp.bookId);const rc=rb?.chapters.find(c=>c.id===lp.chapterId&&(c.audio||c.segmentCount||(c.segments||[]).some(s=>s.audio&&s.audio!=='skip')));if(rb&&rc){resumeBanner=`<div class="vc-resume-banner"><div class="vc-resume-info"><small>上次听至 · ${E(rb.name)}</small><strong>${E(rc.title)}</strong></div><button class="vc-btn primary" data-act="resumebook:${rb.id}:${rc.id}">${I('play')} 继续收听</button></div>`;}}h=shelfHeader(state)+(!configured.llmConfigured||!configured.ttsConfigured?`<div class="vc-note">开始制作前，先配置语言模型与 MiMo TTS。${L('配置模型 →','go:models')}</div>`:'')+resumeBanner+(state.books.length?`<div class="vc-covers">${state.books.map(b=>shelfMulti?`<button class="vc-book vc-book-select ${shelfSelected.includes(b.id)?'is-selected':''}" data-act="book:${b.id}" aria-pressed="${shelfSelected.includes(b.id)}" aria-label="选择${E(b.name)}">${coverEl(b)}<span class="vc-book-check" aria-hidden="true">${shelfSelected.includes(b.id)?I('check'):''}</span><h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`:`<button class="vc-book" data-act="book:${b.id}">${coverEl(b)}<h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`).join('')}</div>`:`<div class="empty">${I('book-open')}<h3>你的第一本有声书</h3><p class="vc-sub">导入 TXT / EPUB，或先体验示例小说。</p>${B('导入小说','importbook')}<p>${L('添加示例文本','samplebook')}</p></div>`);break;}
+case 'shelf':{let resumeBanner='';if(engine?.state?.lastPlayback){const lp=engine.state.lastPlayback;const rb=engine.state.books.find(b=>b.id===lp.bookId);const rc=rb?.chapters.find(c=>c.id===lp.chapterId&&(c.audio||c.segmentCount||(c.segments||[]).some(s=>s.audio&&s.audio!=='skip')));if(rb&&rc){const listened=rc.duration>0?Math.min(100,Math.round((Number(lp.position)||0)/(rc.duration*10))):0;resumeBanner=`<div class="vc-resume-banner"><div class="vc-resume-thumb" aria-hidden="true">${coverEl(rb)}</div><div class="vc-resume-info"><small>上次听至 · ${E(rb.name)}</small><strong>${E(rc.title)}</strong>${listened?`<i class="vc-resume-bar" role="progressbar" aria-label="本章已听 ${listened}%" aria-valuenow="${listened}" aria-valuemin="0" aria-valuemax="100"><i style="width:${listened}%"></i></i>`:''}</div><button class="vc-btn primary" data-act="resumebook:${rb.id}:${rc.id}">${I('play')} 继续收听</button></div>`;}}h=shelfHeader(state)+(!configured.llmConfigured||!configured.ttsConfigured?`<div class="vc-note">开始制作前，先配置语言模型与 MiMo TTS。${L('配置模型 →','go:models')}</div>`:'')+resumeBanner+(state.books.length?`<div class="vc-covers">${state.books.map(b=>shelfMulti?`<button class="vc-book vc-book-select ${shelfSelected.includes(b.id)?'is-selected':''}" data-act="book:${b.id}" aria-pressed="${shelfSelected.includes(b.id)}" aria-label="选择${E(b.name)}">${coverEl(b)}<span class="vc-book-check" aria-hidden="true">${shelfSelected.includes(b.id)?I('check'):''}</span><h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`:`<button class="vc-book" data-act="book:${b.id}">${coverEl(b)}<h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`).join('')}</div>`:`<div class="empty">${I('book-open')}<h3>你的第一本有声书</h3><p class="vc-sub">导入 TXT / EPUB，或先体验示例小说。</p>${B('导入小说','importbook')}<p>${L('添加示例文本','samplebook')}</p></div>`);break;}
 case 'detail':{
   const b=book();
   if(!b){go('shelf');break;}
@@ -922,7 +925,7 @@ case 'detail':{
   `;
   break;
 }
-case 'raw':case 'annotated':case 'listen':{const b=book(),c=chapter();h=page==='listen'?slimTop(c.title,b.name):slimTop(b.name,c.title);
+case 'raw':case 'annotated':case 'listen':{const b=book(),c=chapter();h=page==='listen'?slimTop(c.title,b.name,modebar()):slimTop(b.name,c.title,modebar());
 if(c.audioStale&&!(engine.state.settings.dismissedStaleNotices||[]).includes(staleNoticeKey()))h+=`<aside class="vc-note vc-stale-notice"><span>正在听旧版成品；标注已改变，可重新制作。旧版会保留到新音频完成。</span><button type="button" class="vc-icon" data-act="dismissstalenotice" aria-label="关闭旧版成品提示">${I('x')}</button></aside>`;if(page==='raw')h+=typeof c.text==='string'?(()=>{let __units=[];try{__units=Bajiao.units?Bajiao.units(c.text):[{id:0,text:c.text}];}catch(e){__units=[{id:0,text:c.text}];}return `<article class="reader" id="rawArticle">${__units.map(u=>{const __t=String(u.text??'');const __paras=__t.split('\n');return `<p>${__paras.map(__p=>`<span class="vc-raw-seg" data-rawseg="${u.id}">${E(__p)}</span>`).join('<br>')}</p>`;}).join('')}</article>`;})():`<div class="empty"><p>章节文本缺失，无法显示原文。</p><small>可以重读本章，或从原文件恢复本章。</small></div>`;
 if(page==='annotated'){
   if((c.segments||[]).length){
@@ -945,15 +948,6 @@ if(page==='listen'){
   const hasNext=!!(nextCh&&playablePrefix(nextCh).length);
   const curSpeed=engine?.state?.settings?.playbackSpeed||1;
 
-  const activeProdTask = engine?.state.tasks.find(t => t.status === "running");
-  let prodBanner = "";
-  if (activeProdTask) {
-    const tb = engine.state.books.find(x => x.id === activeProdTask.bookId);
-    const tc = tb?.chapters.find(x => x.id === activeProdTask.chapterId);
-    const { pct } = taskProductionMetrics(activeProdTask, tc);
-    prodBanner = '<button class="vc-listening-prod-banner" data-act="gotasksactive"><span class="vc-pulse-dot"></span><span>正在制作 ' + E(tc?.title || '下一章') + ' ' + pct + '%，点此查看 →</span></button>';
-  }
-  h += prodBanner;
   if(productionPlaybackSession.stoppedForSlowProduction&&playingBookId===b.id&&playingChapterId===c.id)h+='<aside class="vc-note" role="status" data-production-wait-stop>'+E(slowProductionMessage)+'</aside>';
   h += '<div class="vc-player">';
   h += c.audio?(()=>{ const segs = engine?.computeSegmentTimestamps ? engine.computeSegmentTimestamps(c.segments || [], c.duration || 0, c.audioStale?null:c.audioTimeline, c.audio) : (c.segments || []); if (!segs || !segs.length) { return '<div class="vc-center"><small>时长 ' + fmt(c.duration || 0) + ' · 多角色演绎</small></div>'; } return '<div class="vc-lyric vc-transcript-panel" id="transcriptPanel" role="region" aria-label="逐句字幕跟读">' + segs.map((s, idx) => { return '<div class="vc-transcript-line' + (s.speaker && s.speaker !== '旁白' ? ' is-dialogue' : '') + '" data-act="seekseg:' + Math.round(s.startMs || 0) + '" data-segstream="' + E(String(s.id)) + '" data-start="' + Math.round(s.startMs || 0) + '" data-end="' + Math.round(s.endMs || 0) + '">' + '<span class="vc-transcript-speaker">' + E(s.speaker || '旁白') + '</span>' + '<span class="vc-transcript-text">' + E(s.text || '') + '</span>' + '</div>'; }).join('') + '</div>'; })():streamHtml(b,c);
@@ -963,8 +957,11 @@ const isStream = isChapterStreaming(c);
   const totalUnits = isStream ? chapterSentenceCount(c) : listenSeekDuration(c);
   const durationLabel = isStream ? (totalUnits + ' 句') : fmt(totalUnits / 1000);
   const curLabel = isStream ? '0 句' : '00:00';
-  h += '<div class="vc-dock"><div class="vc-player-tools"><button class="vc-timer-button" data-act="sleepmenu" aria-label="睡眠定时">' + I('timer') + '<span>定时</span><span data-sleep-status></span></button><button class="vc-tool-toggle' + (engine.state.settings?.autoProduceUpcoming!==false?' is-on':'') + '" aria-pressed="' + (engine.state.settings?.autoProduceUpcoming!==false) + '" data-act="autoproducesettings" aria-haspopup="dialog">自动制作后续章节</button><button class="vc-tool-toggle' + (engine.state.settings?.autoDeletePlayed?' is-on':'') + '" aria-pressed="' + (!!engine.state.settings?.autoDeletePlayed) + '" data-act="listensettings" aria-haspopup="dialog">完播自动释放</button></div><div class="vc-player-progress"><button class="vc-seek-step" data-act="seekback" aria-label="快退15秒">' + I('rotate-ccw') + '<span>15</span></button><div class="vc-seek-track"><input type="range" id="seek" class="big-progress" min="0" max="' + totalUnits + '" value="0" aria-label="播放进度"><div class="vc-seek-times"><small class="vc-seek-bubble"><span id="playtime">' + curLabel + '</span><span aria-hidden="true">/</span><span id="playduration">' + durationLabel + '</span></small></div></div><button class="vc-seek-step" data-act="seekforward" aria-label="快进15秒">' + I('rotate-cw') + '<span>15</span></button></div>';
-    h += '<div class="vc-ctlbar"><button class="vc-ctl vc-ctl-speed" data-act="speedmodal" title="倍速">' + I('gauge') + '<span class="vc-spd-val" id="speedBtnVal">' + curSpeed + 'x</span></button><button class="vc-ctl' + (hasPrev?'':' disabled') + '" data-act="prevchapter" title="上一章"' + (hasPrev?'':' disabled') + '>' + I('skip-back') + '</button><button class="vc-ctl primary" data-act="playchapter" id="playBtn" aria-label="播放">' + I('play') + '</button><button class="vc-ctl' + (hasNext?'':' disabled') + '" data-act="nextchapter" title="下一章"' + (hasNext?'':' disabled') + '>' + I('skip-forward') + '</button><button class="vc-ctl" data-act="playercatalog" title="章节目录" aria-label="章节目录">' + I('list') + '</button></div></div>';
+  const bufferStyle=isStream?' style="--seek-buffer-position:'+(totalUnits?Math.min(100,Math.round(streamPrefix(c).length/totalUnits*100)):0)+'%"':'';
+  h += '<div class="vc-dock"><i class="vc-dock-grab" aria-hidden="true"></i>' + listenDockStatus(b,c)
+    + '<div class="vc-player-progress"'+bufferStyle+'><div class="vc-seek-track"><input type="range" id="seek" class="big-progress" min="0" max="' + totalUnits + '" value="0" aria-label="播放进度"><div class="vc-seek-times"><small class="vc-seek-bubble"><span id="playtime">' + curLabel + '</span><span aria-hidden="true">/</span><span id="playduration">' + durationLabel + '</span></small></div></div></div>'
+    + '<div class="vc-ctlbar"><button class="vc-seek-step" data-act="seekback" aria-label="快退15秒">' + I('rotate-ccw') + '<span>15</span></button><button class="vc-ctl' + (hasPrev?'':' disabled') + '" data-act="prevchapter" title="上一章"' + (hasPrev?'':' disabled') + '>' + I('skip-back') + '</button><button class="vc-ctl primary" data-act="playchapter" id="playBtn" aria-label="播放">' + I('play') + '</button><button class="vc-ctl' + (hasNext?'':' disabled') + '" data-act="nextchapter" title="下一章"' + (hasNext?'':' disabled') + '>' + I('skip-forward') + '</button><button class="vc-seek-step" data-act="seekforward" aria-label="快进15秒">' + I('rotate-cw') + '<span>15</span></button></div>'
+    + '<div class="vc-player-tools"><button class="vc-ctl vc-ctl-speed" data-act="speedmodal" title="倍速">' + I('gauge') + '<span class="vc-spd-val" id="speedBtnVal">' + curSpeed + 'x</span></button><button class="vc-timer-button" data-act="sleepmenu" aria-label="睡眠定时">' + I('timer') + '<span>定时</span><span data-sleep-status></span></button><button class="vc-ctl vc-ctl-catalog" data-act="playercatalog" title="章节目录" aria-label="章节目录">' + I('list') + '<span>目录</span></button></div></div>';
 
     
 
@@ -1132,9 +1129,12 @@ if(sleepModalOpen){
  const active=!!sleepStatus(),presets=[10,30,45,60,90],current=engine.state.settings.sleepTimer,custom=Number(current)>0&&!presets.includes(Number(current));
  modalHtml+=`<div class="vc-modal-overlay vc-player-sheet-overlay" data-act="closesleep"><div class="vc-dialog vc-player-sheet vc-sleep-sheet" data-theme="${themeName()}"><div class="vc-sheet-heading vc-sleep-heading"><h3 id="sleepTitle">${active?'定时已开启':'定时关闭'}</h3><button class="vc-switch" role="switch" aria-label="睡眠定时开关" aria-checked="${active}" data-act="togglesleep"><span></span></button><button class="vc-icon" data-act="closesleep" aria-label="关闭定时设置">${I('x')}</button></div><div class="vc-sleep-options"><h4>按章数</h4><div class="vc-sleep-chapters">${[1,2,3].map(n=>`<button data-act="setsleep:chapters:${n}" data-sleep-choice="chapters:${n}" aria-pressed="false">${n===1?'播完当前章':'播完'+n+'章'}</button>`).join('')}</div><h4>按时间 <small>分钟</small></h4><div class="vc-sleep-minutes">${presets.map(n=>`<button data-act="setsleep:${n}" data-sleep-choice="${n}" aria-label="${n}分钟" aria-pressed="false">${n}</button>`).join('')}</div><button class="vc-sleep-custom${custom&&active?' active':''}" data-act="sleepcustom" aria-expanded="${sleepCustomOpen}">自定义${custom&&active?' · '+Number(current)+' 分钟':''}</button>${sleepCustomOpen?`<div class="vc-sleep-custom-form"><label for="sleepMinutes">时长（1–720 分钟）</label><div><input class="vc-input" type="number" inputmode="numeric" min="1" max="720" step="1" id="sleepMinutes" value="${custom?Number(current):30}">${B('开始定时','setsleepcustom',false)}</div></div>`:''}</div><p class="vc-sleep-summary" data-sleep-status>${E(sleepStatus())}</p></div></div>`;
 }
+if(playerCatalogOpen&&page!=='listen')playerCatalogOpen=false;
 if(playerCatalogOpen&&book()){
- const b=book();
- modalHtml+=`<div class="vc-modal-overlay vc-player-sheet-overlay" data-act="closeplayercatalog"><section class="vc-dialog vc-player-sheet vc-player-catalog" data-theme="${themeName()}" role="dialog" aria-modal="true" aria-label="章节目录"><div class="vc-sheet-heading"><button class="vc-icon" data-act="closeplayercatalog" aria-label="关闭目录">${I('x')}</button><h3>目录</h3><span class="od-spacer od-touch"></span></div><div class="vc-catalog-summary"><span>共 ${b.chapters.length} 章</span><button class="vc-link-tag" data-act="catalogcurrent">${I('locate-fixed')}当前章节</button></div><div class="vc-player-catalog-scroll" id="player-catalog-scroll"><div class="vc-chapter-list" role="list" aria-label="章节列表">${b.chapters.map(c=>catalogChapterRow(b,c,true)).join('')}</div></div></section></div>`;
+ const b=book(),queue=playerSheetTab==='queue';
+ const tabs='<div class="vc-sheet-tabs" role="tablist" aria-label="播放队列与目录"><button type="button" role="tab" aria-selected="'+queue+'" class="'+(queue?'active':'')+'" data-act="playersheettab:queue">接下来</button><button type="button" role="tab" aria-selected="'+!queue+'" class="'+(queue?'':'active')+'" data-act="playersheettab:chapters">全部章节</button></div>';
+ const body=queue?upNextHtml(b,chapter()):`<div class="vc-catalog-summary"><span>共 ${b.chapters.length} 章</span><button class="vc-link-tag" data-act="catalogcurrent">${I('locate-fixed')}当前章节</button></div><div class="vc-player-catalog-scroll" id="player-catalog-scroll"><div class="vc-chapter-list" role="list" aria-label="章节列表">${b.chapters.map(c=>catalogChapterRow(b,c,true)).join('')}</div></div>`;
+ modalHtml+=`<div class="vc-modal-overlay vc-player-sheet-overlay" data-act="closeplayercatalog"><section class="vc-dialog vc-player-sheet vc-player-catalog${queue?' is-queue':''}" data-theme="${themeName()}" role="dialog" aria-modal="true" aria-label="${queue?'接下来':'章节目录'}"><i class="vc-sheet-grab" aria-hidden="true"></i><div class="vc-sheet-heading"><button class="vc-icon" data-act="closeplayercatalog" aria-label="关闭目录">${I('x')}</button><h3 class="vc-visually-hidden">目录</h3>${tabs}<span class="od-spacer od-touch"></span></div>${body}</section></div>`;
 }
 if(bookInfoOpen&&!uxDialog&&bookInfoTarget()){
   const bi=bookInfoTarget(),curColor=/^#[a-f0-9]{6}$/i.test(bi.coverColor||'')?bi.coverColor:COVER_STYLES[0].color;
@@ -1204,7 +1204,7 @@ if (deleteConfirmBookId) {
 }
 modalHtml+=segmentPanelHtml();
 let __keepTop=null;try{const __p=document.getElementById('transcriptPanel');if(page==='listen'&&__p)__keepTop=__p.scrollTop;}catch(__e){}
-updateScreen(`<main data-page="${E(page)}" data-theme="${themeName()}" class="vc-main ${miniHtml ? 'with-mini-player' : ''}${page==='listen' ? ' vc-main-listen' : ''}">${h}</main>${miniHtml}${page==='splitpreview'?'':['raw','annotated','listen','editseg'].includes(page)?modebar():nav()}${modalHtml}`,context);for(const f of formDraft){const el=document.getElementById(f.id);if(el){if(f.preserveValue)el.value=f.value;if(el.type==='checkbox'&&!el.hasAttribute('data-setting'))el.checked=f.checked;if(f.focused){el.focus({preventScroll:true});if(f.start!=null&&el.setSelectionRange)try{el.setSelectionRange(f.start,f.end);}catch(e){}}}}syncModalUI();const panelBody=document.getElementById('segment-panel-scroll');if(panelBody&&segmentPanel)panelBody.scrollTop=segmentPanel.scroll||0;syncFooterLayout();enhanceRendered();hydrateIcons();try{fitMarquee();}catch(e){}
+updateScreen(`<main data-page="${E(page)}" data-theme="${themeName()}" class="vc-main ${miniHtml ? 'with-mini-player' : ''}${page==='listen' ? ' vc-main-listen' : ''}">${h}</main>${miniHtml}${page==='splitpreview'?'':['raw','annotated','listen','editseg'].includes(page)?'':nav()}${modalHtml}`,context);for(const f of formDraft){const el=document.getElementById(f.id);if(el){if(f.preserveValue)el.value=f.value;if(el.type==='checkbox'&&!el.hasAttribute('data-setting'))el.checked=f.checked;if(f.focused){el.focus({preventScroll:true});if(f.start!=null&&el.setSelectionRange)try{el.setSelectionRange(f.start,f.end);}catch(e){}}}}syncModalUI();const panelBody=document.getElementById('segment-panel-scroll');if(panelBody&&segmentPanel)panelBody.scrollTop=segmentPanel.scroll||0;syncFooterLayout();enhanceRendered();hydrateIcons();try{fitMarquee();}catch(e){}
 try{if(pendingSeg!=null){const target=pendingSeg;pendingSeg=null;focusReadingSegment(target);}}catch(__e){}
 syncReadingPlayback(miniPlayingState);
 if(!keepForm&&['raw','annotated'].includes(page)&&!readingFocusRequested)followReadingPlayback(fromListening);
@@ -1288,16 +1288,88 @@ function syncStreamMediaProgress(){
     if(stream===streamState&&stream.mediaSignature===signature)stream.mediaSignature=null;
   });
 }
+// ---- 接下来: production state of the current and upcoming chapters, shown inside the player. ----
+function upcomingChapters(b,c,n){const i=b.chapters.findIndex(x=>x.id===c.id);return i<0?[]:b.chapters.slice(i+1,i+1+n);}
+function chapterQueueState(b,ch){
+ const task=chapterTask(b.id,ch.id),metrics=taskProductionMetrics(task,ch);
+ if(ch.audio)return {kind:'ready',task,...metrics};
+ if(task?.status==='running')return {kind:task.pauseRequested?'paused':'running',task,...metrics};
+ if(task&&['queued','waiting','failed','paused'].includes(task.status))return {kind:task.status,task,...metrics};
+ return {kind:ch.status==='waiting'?'waiting':'idle',task,...metrics};
+}
+function shortChapterTitle(ch){return (String(ch?.title||'').match(/^第\s*[0-9零一二三四五六七八九十百千两]+\s*[章节回卷]/)||[String(ch?.title||'').slice(0,8)])[0];}
+// In-memory throughput: sentences per second across running tasks over the last few minutes.
+const rateSamples=new Map();
+function sampleProductionRate(){
+ const now=Date.now();
+ for(const t of engine.state.tasks){
+  if(t.status!=='running'||t.pauseRequested){rateSamples.delete(t.id);continue;}
+  const list=rateSamples.get(t.id)||[],done=Number(t.done)||0;
+  if(!list.length||list[list.length-1].done!==done)list.push({at:now,done});
+  while(list.length>2&&now-list[0].at>180000)list.shift();
+  rateSamples.set(t.id,list);
+ }
+ for(const id of rateSamples.keys())if(!engine.state.tasks.some(t=>t.id===id))rateSamples.delete(id);
+}
+function productionRate(){let rate=0;for(const list of rateSamples.values()){if(list.length<2)continue;const a=list[0],z=list[list.length-1],seconds=(z.at-a.at)/1000;if(seconds>=15&&z.done>a.done)rate+=(z.done-a.done)/seconds;}return rate;}
+function queuePosition(task){return engine.pendingOrder().filter(t=>t.status==='queued').findIndex(t=>t.id===task.id)+1;}
+function queueEta(task){
+ const rate=productionRate();if(!(rate>0))return '';
+ let ahead=0;
+ for(const t of engine.pendingOrder()){
+  if(t.id===task.id)break;if(!['running','queued'].includes(t.status))continue;
+  let c=null;try{c=engine.chapter(t.bookId,t.chapterId);}catch(e){}
+  const {done,total}=taskProductionMetrics(t,c);ahead+=Math.max(0,total-done);
+ }
+ const minutes=Math.ceil(ahead/rate/60);
+ return minutes<=1?'即将开始':minutes>120?'预计 2 小时以上':'预计约 '+minutes+' 分钟后开始';
+}
+function progressRing(pct,size=18){const r=7,len=2*Math.PI*r,on=(len*Math.max(0,Math.min(100,pct))/100).toFixed(1);return '<svg class="vc-ring" width="'+size+'" height="'+size+'" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2.4"/><circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="'+on+' '+len.toFixed(1)+'" transform="rotate(-90 9 9)"/></svg>';}
+function nextChapterBrief(s){if(!s)return '';return {ready:'下一章已就绪',running:'下一章 '+s.pct+'%',queued:'下一章排队',waiting:'下一章待确认',failed:'下一章失败',paused:'下一章已暂停'}[s.kind]||'';}
+// One line above the seek bar; it opens the 接下来 sheet. Attention first, then this chapter, then the next.
+function listenDockStatus(b,c){
+ const here=chapterQueueState(b,c),count=Math.max(1,Number(engine.state.settings.autoProduceCount)||2);
+ const next=upcomingChapters(b,c,count).map(ch=>({ch,...chapterQueueState(b,ch)}));
+ const attention=[{ch:c,...here},...next].find(s=>['waiting','failed'].includes(s.kind));
+ let tone='',icon='',title='',detail='',tail='';
+ if(attention){tone='warn';icon=I('alert-circle');title=(attention.ch===c?'本章':shortChapterTitle(attention.ch))+(attention.kind==='failed'?'制作失败':'待确认');detail=attention.kind==='failed'?'点此重试':(cleanErr(attention.task?.message)||'需要确认后继续');}
+ else if(!c.audio&&['running','queued'].includes(here.kind)){icon=progressRing(here.pct);title='边做边听';detail=here.kind==='queued'?'排队中':'已合成 '+here.done+'/'+here.total+' 句';tail=nextChapterBrief(next[0]);}
+ else if(next[0]?.kind==='running'){icon=progressRing(next[0].pct);title='下一章制作中';detail=next[0].pct+'%';}
+ else if(next[0]?.kind==='queued'){icon=I('clock');title='下一章排队中';detail=queueEta(next[0].task);}
+ else{const ready=next.findIndex(s=>s.kind!=='ready');const n=ready<0?next.length:ready;if(!n)return '';icon=I('check');title='后续 '+n+' 章已就绪';}
+ return '<button type="button" class="vc-dock-status'+(tone?' is-'+tone:'')+'" data-act="playerqueue" aria-haspopup="dialog">'+icon+'<span><b>'+E(title)+'</b>'+(detail?' · '+E(detail):'')+'</span>'+(tail?'<em>'+E(tail)+'</em>':'')+I('chevron-up')+'</button>';
+}
+function upNextHtml(b,c){
+ const rows=[c,...upcomingChapters(b,c,3)].map(ch=>{
+  const s=chapterQueueState(b,ch),now=ch.id===c.id,task=s.task;
+  let icon=I('circle'),label='',action='';
+  if(s.kind==='ready'){icon=I(now?'audio-lines':'check');label=now?'正在播放':'已就绪';if(!now)action='<button type="button" class="vc-queue-act" data-act="listenpick:'+E(ch.id)+'">'+I('play')+'播放</button>';}
+  else if(s.kind==='running'){icon=progressRing(s.pct,22);label=(now?'正在播放 · ':'制作中 · ')+'已合成 '+s.pct+'%';}
+  else if(s.kind==='queued'){icon=I('clock');const k=queuePosition(task),eta=queueEta(task);label='排队第 '+k+' 位'+(eta?' · '+eta:'');if(k>1)action='<button type="button" class="vc-queue-act" data-act="tasktop:'+E(task.id)+'">'+I('arrow-up-to-line')+'优先</button>';}
+  else if(s.kind==='waiting'){icon=I('alert-circle');label='待确认 · '+(cleanErr(task?.message)||'需要确认后继续');action='<button type="button" class="vc-queue-act is-warn" data-act="'+(task?'task:'+E(task.id):'confirm:'+E(ch.id))+'">去处理</button>';}
+  else if(s.kind==='failed'){icon=I('alert-circle');label='制作失败'+(task?.message?' · '+cleanErr(task.message):'');action='<button type="button" class="vc-queue-act is-warn" data-act="resume:'+E(task.id)+'">'+I('rotate-cw')+'重试</button>';}
+  else if(s.kind==='paused'){icon=I('pause');label='已暂停 · 已合成 '+s.pct+'%';if(task)action='<button type="button" class="vc-queue-act" data-act="resume:'+E(task.id)+'">'+I('play')+'继续</button>';}
+  else{label=streamPrefix(ch).length?'部分已合成':'未制作';if(!now)action='<button type="button" class="vc-queue-act" data-act="producechapter:'+E(ch.id)+'">'+I('list-plus')+'加入</button>';}
+  const bar=['running','paused'].includes(s.kind)?'<i class="vc-queue-bar"><i style="width:'+s.pct+'%"></i></i>':'';
+  return '<div class="vc-queue-row is-'+s.kind+(now?' is-now':'')+'" data-key="queue-'+E(ch.id)+'"><span class="vc-queue-icon">'+icon+'</span><div class="vc-queue-text"><b>'+E(ch.title)+'</b><small>'+E(label)+'</small>'+bar+'</div>'+action+'</div>';
+ }).join('');
+ const st=engine.state.settings,others=new Set(engine.state.tasks.filter(t=>t.bookId!==b.id&&['running','queued'].includes(t.status)).map(t=>t.bookId)).size;
+ return '<div class="vc-player-catalog-scroll vc-queue-scroll"><div class="vc-queue-now"><small>'+E(b.name)+'</small></div><div class="vc-queue-list" role="list">'+rows+'</div>'
+  +'<div class="vc-queue-settings"><button type="button" class="vc-queue-setting" data-act="autoproducesettings" aria-haspopup="dialog"><span>自动制作后续章节</span><small>'+(st.autoProduceUpcoming!==false?'提前 '+(st.autoProduceCount||2)+' 章':'已关闭')+'</small>'+I('chevron-right')+'</button><button type="button" class="vc-queue-setting" data-act="listensettings" aria-haspopup="dialog"><span>完播自动释放</span><small>'+(st.autoDeletePlayed?'已开启':'已关闭')+'</small>'+I('chevron-right')+'</button></div>'
+  +'<button type="button" class="vc-queue-more" data-act="gotasksactive"><span>'+(others?'另有 '+others+' 本书在制作 · ':'')+'管理全部制作任务</span>'+I('chevron-right')+'</button></div>';
+}
 function streamHtml(b,c){
   const task=engine?.state.tasks.find(t=>t.bookId===b.id&&t.chapterId===c.id&&!['done','cancelled'].includes(t.status));
   const ready=streamPrefix(c);
   if(!task&&!ready.length)return '<div class="empty"><p>本章尚未生成完整音频。</p>'+B('制作本章','makeone')+'</div>';
   const { done, total } = taskProductionMetrics(task, c);
-  const lines=(c.segments||[]).map(s=>{
-    const ok=!!(s.audio&&s.audio!=='skip'),skipped=!!(s.skip||s.isAd||s.speaker==='广告'||s.audio==='skip');
-    return '<div class="vc-transcript-line'+(s.speaker&&s.speaker!=='旁白'?' is-dialogue':'')+(skipped?' is-skip':'')+'" data-act="streamsegment:'+s.id+'" data-segstream="'+s.id+'"><span class="vc-transcript-speaker">'+E(s.speaker||'旁白')+'</span><span class="vc-transcript-text">'+E(s.text||'')+'</span><small>'+(ok?(ready.includes(s)?'连续可播':'已生成，等待前句'):skipped?'跳过':'制作中')+'</small></div>';
+  let gapShown=false;
+  const lines=(c.segments||[]).map((s,index)=>{
+    const ok=!!(s.audio&&s.audio!=='skip'),skipped=!!(s.skip||s.isAd||s.speaker==='广告'||s.audio==='skip'),pending=!skipped&&!ready.includes(s);
+    let gap='';if(pending&&!gapShown){gapShown=true;gap='<div class="vc-transcript-gap" data-segstream="gap" role="status"><small>'+(task?.status==='running'?'正在合成第 '+(index+1)+' 句，合成完自动接着播':task?.status==='queued'?'排队中，轮到本章后开始合成':'后续句子尚未合成')+'</small></div>';}
+    return gap+'<div class="vc-transcript-line'+(s.speaker&&s.speaker!=='旁白'?' is-dialogue':'')+(skipped?' is-skip':'')+(pending?' is-pending':'')+'" data-act="streamsegment:'+s.id+'" data-segstream="'+s.id+'"><span class="vc-transcript-speaker">'+E(s.speaker||'旁白')+'</span><span class="vc-transcript-text">'+E(s.text||'')+'</span><small>'+(ok?(ready.includes(s)?'连续可播':'已生成，等待前句'):skipped?'跳过':'制作中')+'</small></div>';
   }).join('');
-  return '<div class="vc-note">边做边听 · 已完成 '+done+' / '+total+' 句，开头连续可播 '+ready.length+' 句'+(task?'（'+(status(task.status)||task.phase||'制作中')+'）':'')+'</div><div class="vc-lyric vc-transcript-panel" id="transcriptPanel" role="region" aria-label="边做边听">'+lines+'</div>';
+  return '<div class="vc-lyric vc-transcript-panel" id="transcriptPanel" role="region" aria-label="边做边听 · 已完成 '+done+' / '+total+' 句">'+lines+'</div>';
 }
 function listenSeekDuration(c){
  if(!c)return 0;
@@ -1563,27 +1635,6 @@ function syncDisplayedPlayback(p,forceFollow=false){
       lastActiveStart = '';
     }
   }
-  try{
-    const runningTask = engine?.state?.tasks.find(t=>t.status==='running');
-    const existingBanner = document.querySelector('.vc-listening-prod-banner');
-    if(runningTask){
-      const tb=engine.state.books.find(x=>x.id===runningTask.bookId);
-      const tc=tb?.chapters.find(x=>x.id===runningTask.chapterId);
-      const { pct } = taskProductionMetrics(runningTask, tc);
-      const txt='正在制作 '+(tc?.title||'下一章')+' '+pct+'%，点此查看 →';
-      if(existingBanner){
-        if(existingBanner.__txt!==txt){existingBanner.__txt=txt;const label=existingBanner.querySelector('span:last-child');if(label)label.textContent=txt;}
-      }else{
-        const d=document.createElement('button');d.className='vc-listening-prod-banner';d.__txt=txt;d.setAttribute('data-act','gotasksactive');
-        const dot=document.createElement('span');dot.className='vc-pulse-dot';
-        const label=document.createElement('span');label.textContent=txt;
-        d.appendChild(dot);d.appendChild(label);
-        d.addEventListener('click',()=>{try{taskTab='active';go('tasks');}catch(e){}});
-        const playerEl=document.querySelector('.vc-player');
-        if(playerEl&&playerEl.parentNode)playerEl.parentNode.insertBefore(d,playerEl);
-      }
-    }else if(existingBanner){existingBanner.remove();}
-  }catch(bannerErr){}
 }
 async function applySpeed(sp){if(!Number.isFinite(sp)||sp<.5||sp>3){toast('语速范围为 0.5–3 倍');return;}engine.state.settings.playbackSpeed=sp;await engine.persist();await device.call('playback',{op:'speed',value:sp});syncSpeedUI(sp);toast('已设置 '+sp+'x 倍速');}
 async function seekDisplayedChapter(op,value,delta=null){
@@ -1897,7 +1948,7 @@ if(a==='makechapter'){const cid=unmadeChoiceChapterId||x;if(isChapterProducing(c
 if(a==='makeandlisten'){const cid=unmadeChoiceChapterId||x,existing=chapterTask(bookId,cid),c=book()?.chapters?.find(ch=>ch.id===cid);if(!c)return;const needsStart=!isChapterProducing(existing)&&(!c.audio||c.audioStale);if(needsStart&&(!configured.llmConfigured||!configured.ttsConfigured)){toast('请先配置语言模型和 MiMo 密钥');go('models');return;}chapterId=cid;if(needsStart){const job=existing?engine.resume(existing.id):engine.enqueue(bookId,[cid]);job.catch(e=>toast(e.message));}toast(needsStart?'已开始制作，边做边听':'已进入边做边听');taskTab='active';go('listen');return;}
 if(a==='confirm'){chapterId=x;pendingSeg=null;await busy(async()=>{await engine.prepareAnnotations(bookId,x);pendingSeg=readingIssues()[0]?.id??null;go('annotated');},'定位待处理句子…');return;}
 if(a==='tasktab'){taskTab=x;render();return;}
-if(a==='gotasksactive'){taskTab='active';go('tasks');return;}
+if(a==='gotasksactive'){playerCatalogOpen=false;taskTab='active';go('tasks');return;}
 if(a==='mergeroles'){const b=book();const m=(b.mergeSuggestions||[])[Number(x)];if(m){await engine.mergeRoles(b.id,m.to,m.from);toast('已合并「'+m.from+'」→「'+m.to+'」，音色共用');}go('roles');return;}
 if(a==='ignoremerge'){const b=book();const m=(b.mergeSuggestions||[]).splice(Number(x),1)[0];if(m){b.mergeDismissed=b.mergeDismissed||[];b.mergeDismissed.push(m.from+'→'+m.to);}await engine.persist();go('roles');return;}
 if(a==='ignorerole'){const b=book();const ch=b.characters.find(r=>r.name===x);if(ch){const reuse=engine.autoVoiceFor(bookId,x);if(reuse){ch.voice=reuse;ch.candidate=null;ch.reason='性别年龄与声音特征相近，自动复用已有音色';await engine.persist();toast('角色「'+ch.name+'」已自动复用已有音色');}else{ch.autoDesign=true;await engine.persist();toast('角色「'+ch.name+'」稍后后台自动设计');}engine.resumeWaiting(bookId).catch(e=>toast(e.message));}taskTab='active';go('tasks');return;}
@@ -1925,7 +1976,9 @@ if(a==='selectnone'){selected=[];render();return;}
 if(a==='selectall'){selected=book().chapters.map(c=>c.id);render();return;}
 if(a==='clearchapters'){await busy(async()=>{const ids=[...selected];for(const t of engine.state.tasks.filter(t=>t.bookId===bookId&&ids.includes(t.chapterId)&&['running','queued'].includes(t.status)))await engine.cancel(t.id);let n=0;for(const cid of ids){const cc=engine.chapter(bookId,cid);if(cc?.audio){await engine.clearChapterAudio(bookId,cid);n++;}}selected=[];multi=false;try{storageStats=await device.call('audioStats');}catch(e){}toast('已释放 '+n+' 章音频，标注保留，可直接重听时重合');},'正在释放所选章节音频…');return;}
 if(a==='resetchapters'){await busy(async()=>{const ids=[...selected];for(const t of engine.state.tasks.filter(t=>t.bookId===bookId&&ids.includes(t.chapterId)&&['running','queued'].includes(t.status)))await engine.cancel(t.id);const n=await engine.resetChapters(bookId,ids);selected=[];multi=false;try{storageStats=await device.call('audioStats');}catch(e){}toast('已清除 '+n+' 章的标注与音频，原文保留，可重新制作');},'正在清除所选章节的标注与音频…');return;}
-if(a==='playercatalog'){playerCatalogOpen=true;render();requestAnimationFrame(scrollPlayerCatalogToCurrent);return;}
+if(a==='playercatalog'){playerCatalogOpen=true;playerSheetTab='chapters';render();requestAnimationFrame(scrollPlayerCatalogToCurrent);return;}
+if(a==='playerqueue'){playerCatalogOpen=true;playerSheetTab='queue';render();return;}
+if(a==='playersheettab'){playerSheetTab=x==='queue'?'queue':'chapters';render();if(playerSheetTab==='chapters')requestAnimationFrame(scrollPlayerCatalogToCurrent);return;}
 if(a==='closeplayercatalog'){playerCatalogOpen=false;render();return;}
 if(a==='catalogcurrent'){scrollPlayerCatalogToCurrent();return;}
 if(a==='listenpick'){playerCatalogOpen=false;chapterId=x;page='listen';render();await playCurrentChapter(bookId,x);return;}
@@ -2031,6 +2084,31 @@ for(const eventName of ['wheel','touchstart','touchmove','touchend','touchcancel
 window.addEventListener('pointerup',()=>{if(seekDragging)setTimeout(()=>{if(seekDragging&&!document.querySelector('#seek:active'))finishSeekGesture();},0);});
 window.addEventListener('pointercancel',finishSeekGesture);
 window.addEventListener('blur',()=>{if(seekDragging)finishSeekGesture();});
+let sheetGesture=null;
+document.addEventListener('pointerdown',event=>{
+ if(event.button!==0||sheetGesture)return;
+ const sheet=event.target.closest('.vc-player-sheet');
+ if(sheet){if(!event.target.closest('.vc-sheet-grab,.vc-sheet-heading')||event.target.closest('button,input,select,textarea'))return;sheetGesture={kind:'sheet',el:sheet,id:event.pointerId,y:event.clientY,at:performance.now(),dy:0};sheet.style.transition='none';return;}
+ const dock=page==='listen'&&!hasModal()?event.target.closest('.vc-dock'):null;
+ if(dock&&!event.target.closest('button,input'))sheetGesture={kind:'dock',el:dock,id:event.pointerId,y:event.clientY,at:performance.now(),dy:0};
+},{passive:true});
+document.addEventListener('pointermove',event=>{
+ const g=sheetGesture;if(!g||event.pointerId!==g.id)return;g.dy=event.clientY-g.y;
+ if(g.kind==='sheet')g.el.style.transform='translateY('+Math.max(0,g.dy)+'px)';
+},{passive:true});
+function finishSheetGesture(event,cancelled){
+ const g=sheetGesture;if(!g||event.pointerId!==g.id)return;sheetGesture=null;
+ const speed=g.dy/Math.max(1,performance.now()-g.at);
+ if(g.kind==='sheet'){
+  g.el.style.transition='';
+  if(!cancelled&&(g.dy>96||g.dy>24&&speed>.6)){g.el.style.transform='translateY(100%)';g.el.querySelector('.vc-sheet-heading [data-act^="close"]')?.click();}
+  else g.el.style.transform='';
+  return;
+ }
+ if(!cancelled&&(g.dy<-40||g.dy<-16&&speed<-.5)){playerCatalogOpen=true;playerSheetTab='queue';render();}
+}
+document.addEventListener('pointerup',event=>finishSheetGesture(event,false));
+document.addEventListener('pointercancel',event=>finishSheetGesture(event,true));
 let __slimLastY=0,__slimContext='',__slimOffset=0;
 window.addEventListener('scroll',event=>{try{
  if(event.target!==document&&event.target!==window)return;
@@ -2136,6 +2214,8 @@ engine.recoverProduction().catch(()=>{});
 setTimeout(()=>appUpdates.check({automatic:true}).catch(()=>{}),2500);
 
 engine.onChange(()=>{
+  applyTheme();
+  sampleProductionRate();
   syncStreamMediaProgress();
   playbackPrompts?.reconcile();
   syncProductionStatus().catch(()=>{});

@@ -34,6 +34,8 @@ const V=require('../app/src/main/assets/core.js');
   const verifyLayout=async root=>{
    // Catalog rows use content-visibility:auto; measure only after the browser has laid them out.
    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   // Let finite entrance animations (the rising sheet) settle so both boxes come from the same frame.
+   await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
    for(const i of [0,1,2,3,4]){
     const r=row(i,root),button=r.locator('.vc-chapter-action button'),box=await button.boundingBox();assert(box.width>=44&&box.height>=44,'icon keeps its touch target');
     assert.equal(await button.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)','action has no background in any state or theme');

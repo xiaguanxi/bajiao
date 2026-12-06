@@ -30,19 +30,22 @@ const TOPICS={
 测试失败时，先核对地址、模型名称、密钥和账户余额。`},
  mimo:{title:'语音引擎',markdown:`语音引擎负责把文字变成声音，也用于音色设计和参考音频克隆。
 
+## 支持哪些引擎？
+目前内置 **MiMo** 与 **MiniMax** 语音引擎，后续可持续扩展更多 TTS 模型。不同引擎的 **API Key** 与**自定义 Headers** 按提供商独立加密保存，切回旧引擎无需重新填写。
+
 ## 怎么开始使用？
-1. 填入 MiMo 服务的 **API Key（账户密钥）**。
-2. 点**测试合成**，成功后可以试听。
-3. 确认无误，再点**保存设置**。
+1. 选择**提供商**（如 MiMo 或 MiniMax）。
+2. 选择 MiniMax 时，可确认接口地址（国内版默认 \`https://api.minimaxi.com/v1\`，国际版可改为 \`https://api.minimax.io/v1\`）与语音模型（推荐 \`speech-2.8-hd\` 或 \`speech-2.6-hd\`）。
+3. 填入对应服务商的 **API Key（账户密钥）**。
+4. 点**测试合成**，成功后可以试听。
+5. 确认无误，再点**保存设置**。
 
 测试会合成一小段声音，产生服务用量；测试不会替你保存密钥。
 
-## 需要自己选模型吗？
-不需要。选好音色后，芭蕉会根据朗读、设计音色或参考音频克隆，选择对应的服务。
-
-## 保存后会影响什么？
-- 后续合成使用保存的密钥，已做好的音频保留。
-- 留空表示保留原密钥；要删除，请点**清除已保存的密钥**后再保存。`},
+## 切换引擎后，已有音频和音色会怎样？
+- 已做好的章节音频完整保留，可继续收听。
+- 个人音色库中的参考音频在切换引擎后会自动复用（MiniMax 会在首次合成时自动上传并缓存云端音色 ID）。
+- 仅某引擎专属的内置预设跨引擎时不通用，请在对应角色页重新选择当前引擎的预设或个人音色。`},
  productionmode:{title:'制作模式与识别',markdown:`这里决定芭蕉怎样理解原文，以及认不准角色时怎么继续。
 
 ## 快速和导演怎么选？
@@ -64,7 +67,7 @@ const TOPICS={
 - **自动采用**：找到合适音色或设计出新音色后，直接用于制作。
 - **先试听确认**：由你试听、确认后再采用。
 
-开启**允许自动匹配 MiMo 预设**后，内置音色也能参与自动匹配。默认指定的音色仍会直接使用。
+开启**允许自动匹配内置预设**后，当前语音引擎的内置音色也能参与自动匹配。默认指定的音色仍会直接使用。
 
 ## 新书默认音色怎么用？
 - **旁白、男主、女主**可分别指定一个音色。
@@ -184,6 +187,17 @@ const MIMO_LINKS={
  docs:{label:'查看官方申请说明',url:'https://mimo.mi.com/docs/zh-CN/quick-start/summary/first-api-call'},
  pricing:{label:'查看官方价格与免费说明',url:'https://mimo.mi.com/docs/zh-CN/price/pay-as-you-go'}
 };
+const MINIMAX_LINKS={
+ minimax_keys:{label:'打开 MiniMax 开放平台 · 接口密钥',url:'https://platform.minimaxi.com/user-center/basic-information/interface-key'},
+ minimax_docs:{label:'查看 MiniMax 语音合成文档 (T2A v2)',url:'https://platform.minimaxi.com/document/T2A%20V2'},
+ minimax_pricing:{label:'查看 MiniMax 计费说明',url:'https://platform.minimaxi.com/document/Price'}
+};
+const HELP_LINKS={...MIMO_LINKS,...MINIMAX_LINKS};
+const MINIMAX_STEPS=[
+ {title:'登录 MiniMax 开放平台',markdown:'打开 MiniMax 开放平台，注册或登录账号。国内账号默认使用 `https://api.minimaxi.com/v1`，海外账号请在接口地址填写 `https://api.minimax.io/v1`。'},
+ {title:'创建接口密钥（API Key）',markdown:'在账户管理 → **接口密钥** 页面创建新的密钥并复制。请确认账户已开通语音合成（Speech）服务并有可用余额。'},
+ {title:'回到芭蕉，选择模型并测试',markdown:'关闭本说明，在「语音引擎」选择 **MiniMax**，粘贴 **API Key**，选择语音模型（如 `speech-2.8-hd`），点**测试合成**并试听，确认后点**保存设置**。'}
+];
 const MIMO_STEPS=[
  {title:'注册或登录 MiMo 账号',markdown:'打开 MiMo 中国官网入口，使用**小米账号**登录。没有账号时，点登录页的**注册**，按提示完成注册，再登录 MiMo 开放平台。已有小米账号可以直接使用；首次进入平台时，按官网提示完成开通。',image:'help/mimo/login.jpg',alt:'小米账号登录页，顶部有登录和注册入口',caption:'官网登录页截图：没有账号时选择「注册」。'},
  {title:'创建 API Key',markdown:'登录后进入控制台的 **API Keys** 页面，点**创建 API Key**，按页面提示填写名称并确认创建，然后复制完整密钥。这里使用普通 API Key；无需为语音服务购买订阅套餐。',image:'help/mimo/api-keys.jpg',alt:'MiMo 官方文档提供 API Keys 链接并说明创建 API Key',caption:'官方申请文档截图：从「API Keys」进入创建页面。'},
@@ -206,5 +220,5 @@ function render(markdown){
  }
  flush();return html.join('');
 }
-return {TOPICS,render,MIMO_LINKS,MIMO_STEPS};
+return {TOPICS,render,MIMO_LINKS,MINIMAX_LINKS,HELP_LINKS,MIMO_STEPS,MINIMAX_STEPS};
 });

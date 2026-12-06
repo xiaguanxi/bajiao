@@ -4,17 +4,20 @@ const AudioQuality=typeof module==='object'&&module.exports?require('./audio-qua
 const ModelPrompts=typeof module==='object'&&module.exports?require('./model-prompts.js'):globalThis.BajiaoModelPrompts;
 const {Scheduler}=typeof module==='object'&&module.exports?require('./model-scheduler.js'):globalThis.BajiaoModelScheduler;
 const Settings=typeof module==='object'&&module.exports?require('./settings-model.js'):globalThis.BajiaoSettings;
+const TtsAdapters=typeof module==='object'&&module.exports?require('./tts-adapters.js'):globalThis.BajiaoTtsAdapters;
+const TextUtils=typeof module==='object'&&module.exports?require('./text-utils.js'):globalThis.BajiaoTextUtils;
+const VoiceMatching=typeof module==='object'&&module.exports?require('./voice-matching.js'):globalThis.BajiaoVoiceMatching;
+const {uid,normalize,SEGMENT_PACING_VERSION,SEGMENT_BREATH_MS,PAUSE_POLICY,units,speechParts,boundedSpeechParts,pauseAfter,pausesFor,segmentPauseAfter,segmentPausesFor,isPunctOnly,skipSymbolSegment,punctSilenceMs,expectedSpeechSec,isAudioTooLong,styleTagOf,tagTextOf,CHAPTER_RULES,buildChapters,headingText,titleCandidates,scoreSplit,filterTitleLines,splitChapters,splitBook,safeTitleRegex,chapterWarnings,timelineMatches,makeAudioTimeline,computeSegmentTimestamps}=TextUtils;
+const {CN_DIGIT,VOICE_WORDS,VOICE_TRAITS,cnAgeNum,genderOf,voiceAgeOf,voiceDemographics,voiceMatchesTarget,voiceConflict,featSim,presetDesc,cleanVoiceDescription,missingVoiceDescription,shortVoiceName,normalizeVoice,safeAliases,isBitPart,bitPartVoiceDesc,splitEnsemble}=VoiceMatching;
 const FEATURES={batching:false,direction:true,pipeline:false,cloneConcurrency:1};
 const PROMPT_VERSION=4;
 const DIRECTION_VERSION=1;
 const FAST_SPEECH_PROMPT='流利，吐字清晰。';
 const ANNOTATION_BATCH_LIMIT=24;
+const ANNOTATION_FULL_CONTEXT_LIMIT=1500,ANNOTATION_WINDOW_BEFORE=16,ANNOTATION_WINDOW_AFTER=8,ANNOTATION_WINDOW_HEAD=4,ANNOTATION_ACTIVE_ROLE_THRESHOLD=20,ANNOTATION_BACKGROUND_LIMIT=240;
 const VOICE_REUSE_MAX_CHAPTERS=3,VOICE_REUSE_RECENT_CHAPTERS=5;
 const GENERATION_VERSION=3;
 const SILENCE_PROCESSING_VERSION=1;
-const SEGMENT_PACING_VERSION=2;
-const SEGMENT_BREATH_MS=300;
-const PAUSE_POLICY={sentence:350,ellipsis:450,semicolon:220,colon:180,comma:120};
 const PRESETS=Settings.PRESETS;
 const COVER_STYLES=[{name:'松墨',color:'#284f3d'},{name:'黛青',color:'#2c4b5a'},{name:'绛朱',color:'#7a3b34'},{name:'陶土',color:'#96552a'},{name:'墨紫',color:'#4a3a56'},{name:'岩灰',color:'#5d615a'}];
 const DEFAULTS=Settings.DEFAULTS;
@@ -35,8 +38,6 @@ function chapterPromptMode(c,defaultMode=DEFAULTS.promptMode){
  if(c?.audio||(c?.segments&&c.segments.some(s=>s.audio||s.directionVersion===DIRECTION_VERSION||s.delivery)))return 'director';
  return defaultMode;
 }
-const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
-const normalize=s=>String(s).replace(/\s/g,'');
 class QualityError extends Error{constructor(message,retryQuality=false){super(message);this.qualityPending=true;this.retryQuality=retryQuality;}}
 function segmentAudioIds(segment){
  return [...new Set([segment.audio,segment.originalAudio,segment.repetitionCorrection?.id,...(segment.repetitionCorrection?.parts||[]).map(p=>p.id),...(segment.rawAudioIds||[]),...(segment.speechDraft?.rawAudioIds||[]),segment.speechDraft?.pendingRaw?.file?.id,segment.speechDraft?.pendingRaw?.processedFile?.id,segment.speechDraft?.pendingRaw?.repetitionCorrection?.id,...(segment.speechDraft?.files||[]).flatMap(f=>[f.id,...(f.rawAudioIds||[])]),...(segment.retryDraft?.rawAudioIds||[]),segment.retryDraft?.pendingRaw?.file?.id,segment.retryDraft?.pendingRaw?.processedFile?.id,segment.retryDraft?.pendingRaw?.repetitionCorrection?.id,...(segment.retryDraft?.files||[]).flatMap(f=>[f.id,...(f.rawAudioIds||[])])].filter(id=>id&&id!=='skip'))];
@@ -64,24 +65,55 @@ function nearbyContext(input,ids){
  const selected=new Set();for(const id of ids)for(let i=Math.max(0,id-2);i<=Math.min(input.length-1,id+2);i++)selected.add(i);
  return [...selected].sort((a,b)=>a-b).map(i=>input[i]);
 }
-function isTextLengthError(error){return /text[^\w]*too[^\w]*long|文本超长|too long|maximum.*(?:length|token)|context.*length/i.test(String(error?.message||''))&&!/[音声]频/.test(String(error?.message||''));}
-function boundedSpeechParts(text,limit=600){
- const out=[];for(const sentence of speechParts(text)){
-  let chars=Array.from(sentence);
-  while(chars.length>limit){let at=limit;for(let i=limit-1;i>limit/2;i--)if(/[，,；;：:\s]/.test(chars[i])){at=i+1;break;}out.push(chars.slice(0,at).join(''));chars=chars.slice(at);}
-  if(chars.length)out.push(chars.join(''));
+function annotationWindowContext(input,batch,fullText){
+ const text=String(fullText||'');
+ if(!Array.isArray(input)||!input.length||!Array.isArray(batch)||!batch.length||batch.length>=input.length||text.length<=ANNOTATION_FULL_CONTEXT_LIMIT){
+  return {windowed:false,text};
  }
+ const first=batch[0].id,last=batch[batch.length-1].id;
+ let start=Math.max(0,first-ANNOTATION_WINDOW_BEFORE);
+ const end=Math.min(input.length-1,last+ANNOTATION_WINDOW_AFTER);
+ if(start>0&&start<=ANNOTATION_WINDOW_HEAD)start=0;
+ const windowBody=input.slice(start,end+1).map(s=>s.text).join('\n');
+ if(start>ANNOTATION_WINDOW_HEAD){
+  const head=input.slice(0,ANNOTATION_WINDOW_HEAD).map(s=>s.text).join('\n');
+  return {windowed:true,text:head+'\n……\n'+windowBody};
+ }
+ return {windowed:true,text:windowBody};
+}
+function packAnnotationCharacter(r){
+ const out={name:r.name};
+ if(r.description)out.description=r.description;
+ if(r.background){
+  const bg=String(r.background).trim();
+  if(bg)out.background=bg.length>ANNOTATION_BACKGROUND_LIMIT?bg.slice(0,ANNOTATION_BACKGROUND_LIMIT)+'…':bg;
+ }
+ if(Array.isArray(r.aliases)&&r.aliases.length)out.aliases=r.aliases;
+ if(r.storyRole==='maleLead'||r.storyRole==='femaleLead')out.storyRole=r.storyRole;
+ if(r.bitPartSource==='llm'&&typeof r.bitPart==='boolean')out.bitPart=r.bitPart;
  return out;
 }
-function voiceConflict(a,b){
- const ga=genderOf(a),gb=genderOf(b);if(ga&&gb&&ga!==gb)return true;
- const englishTraits={hoarse:'沙哑',raspy:'沙哑',breathy:'气声',nasal:'鼻音',clear:'清晰',bright:'清亮',warm:'温暖',rough:'粗粝'};
- const polarity=s=>{const traits=new Map();for(const clause of String(s||'').split(/[，,。；;、]|\bbut\b|但是|而是|但/i)){for(const match of clause.matchAll(new RegExp(VOICE_WORDS.source+'|\\b(?:'+Object.keys(englishTraits).join('|')+')\\b','gi'))){const prefix=clause.slice(0,match.index),trait=englishTraits[match[0].toLowerCase()]||match[0];traits.set(trait,/(?:不|没有|无)\s*[^，,。；;、]{0,5}$|\b(?:not(?:\s+at\s+all)?|without|no)\s*$/i.test(prefix)?-1:1);}}return traits;};
- const A=polarity(a),B=polarity(b);for(const [trait,value] of A)if(B.has(trait)&&B.get(trait)!==value)return true;
- const accents=s=>[...new Set(String(s||'').match(/粤语|四川话|东北话|上海话|台湾腔|北京口音|湖南口音|河南口音|美式口音|英式口音|Cantonese|American accent|British accent/gi)||[])].map(x=>x.toLowerCase());
- const aa=accents(a),ab=accents(b);return aa.length>0&&ab.length>0&&!aa.some(x=>ab.includes(x));
+function annotationCharacters(book,chapter,allSegments,prevSummary,chapterIndex){
+ const list=Array.isArray(book?.characters)?book.characters:[];
+ if(list.length<=ANNOTATION_ACTIVE_ROLE_THRESHOLD)return list.map(packAnnotationCharacter);
+ const activeNames=new Set();
+ for(const s of allSegments||[])if(s?.speaker)activeNames.add(s.speaker);
+ const idx=typeof chapterIndex==='number'&&chapterIndex>=0?chapterIndex:(book?.chapters||[]).indexOf(chapter);
+ if(idx>0){
+  for(const prevCh of (book?.chapters||[]).slice(Math.max(0,idx-5),idx)){
+   for(const s of prevCh?.segments||[])if(s?.speaker)activeNames.add(s.speaker);
+  }
+ }
+ const haystack=String(chapter?.text||'')+'\n'+String(prevSummary||'');
+ return list.filter(r=>
+  r.name==='旁白'
+  ||r.storyRole==='maleLead'||r.storyRole==='femaleLead'
+  ||activeNames.has(r.name)
+  ||(r.name&&haystack.includes(r.name))
+  ||(Array.isArray(r.aliases)&&r.aliases.some(a=>a&&haystack.includes(a)))
+ ).map(packAnnotationCharacter);
 }
-const safeAliases=aliases=>(Array.isArray(aliases)?aliases:[]).filter(x=>typeof x==='string'&&x.length>=2&&x.length<=20&&!/^(青年|少年|少女|男子|女子|男人|女人|男孩|女孩|老人|孩子|女娃|两女娃)$/.test(x)).slice(0,12);
+function isTextLengthError(error){return /text[^\w]*too[^\w]*long|文本超长|too long|maximum.*(?:length|token)|context.*length/i.test(String(error?.message||''))&&!/[音声]频/.test(String(error?.message||''));}
 class LlmOutputError extends Error{constructor(message,kind='structure'){super(message);this.kind=kind;}}
 class ApiError extends Error{constructor(message,status=0,retryable=false){super(message);this.status=status;this.retryable=retryable;}}
 function isContentRejected(error){return /^(1026|1027)$/.test(String(error?.code||error?.status||''))||/\b(?:input|output)[ _]+(?:new_)?sensitive\b|内容(?:涉敏|审核未通过)|[（(]102[67][）)]/i.test(String(error?.message||error||''));}
@@ -162,157 +194,15 @@ function parseJson(text){
     }
   }
 }
-function units(text){if(typeof text!=='string')throw Error('章节文本缺失，请重新导入书籍');const out=[];let buf='',quote='';const close={'“':'”','「':'」','『':'』','"':'"'};const flush=()=>{if(buf.trim())out.push(buf.trim());buf='';};for(const c of text){if(!quote&&close[c]){flush();quote=close[c];buf=c;continue;}buf+=c;if(quote&&c===quote){quote='';flush();}else if(!quote&&(/[。！？!?\n；;]/.test(c)||buf.length>=240))flush();}flush();if(normalize(out.join(''))!==normalize(text))throw Error('文本分句校验失败');return out.map((text,id)=>({id,text}));}
-// Split speech within a labelled dialogue without changing its speaker or source text.
-function speechParts(text){const parts=[];let start=0;for(let i=0;i<text.length;i++){if(!/[。！？!?]/.test(text[i]))continue;while(i+1<text.length&&/[。！？!?”」』"\s]/.test(text[i+1]))i++;if(text.slice(i+1).replace(/[”」』"\s]/g,'')){parts.push(text.slice(start,i+1));start=i+1;}}if(start<text.length)parts.push(text.slice(start));return parts;}
-function pauseAfter(text){const end=String(text).trim().replace(/[”」』"）)\]]+$/g,'');if(/[。！？!?]$/.test(end))return PAUSE_POLICY.sentence;if(/(?:……|\.\.\.)$/.test(end))return PAUSE_POLICY.ellipsis;if(/[；;]$/.test(end))return PAUSE_POLICY.semicolon;if(/[：:]$/.test(end))return PAUSE_POLICY.colon;if(/[，,]$/.test(end))return PAUSE_POLICY.comma;return 0;}
-// 整句只有标点没有正文（如"……"）：不走 TTS，直接静默合理时长
 function friendlyTtsError(msg){const m=String(msg||'');if(/param[^\w]*incorrect/i.test(m))return '合成参数被拒绝（Param Incorrect）：该句文本含特殊符号或过长，待处理，其余句子继续制作';if(/text[^\w]*too[^\w]*long/i.test(m))return '该句文本超长被拒绝，待处理，其余句子继续制作';if(/unsupported[^\w]*voice/i.test(m))return '音色参数不被支持，该句待处理';return m;}
-function isPunctOnly(text){const t=String(text||'').trim();return t.length>0&&/^[\p{P}\p{S}\p{Z}\p{M}\s\p{Cf}]+$/u.test(t);}
-function skipSymbolSegment(s){if(!s.audio&&isPunctOnly(s.text)){Object.assign(s,{speaker:'旁白',emotion:'',confidence:1,isAd:false,skip:true,audio:'skip',annotationStatus:'complete',skipReason:'symbols'});delete s.annotationError;return true;}return false;}
-function punctSilenceMs(text){const t=String(text||'').trim();if(/(?:…|\.\.\.|。{3,}|—{2,}|——)$/.test(t))return 800;if(/[？！?!]$/.test(t))return 500;return 300;}
-function pausesFor(texts){return texts.map((text,i)=>i===texts.length-1?0:pauseAfter(text));}
-function segmentPauseAfter(text){return Math.max(SEGMENT_BREATH_MS,pauseAfter(text));}
-function segmentPausesFor(texts){return texts.map((text,i)=>i===texts.length-1?0:segmentPauseAfter(text));}
-// Duration is a diagnostic estimate; anomalies require content verification.
-function expectedSpeechSec(text){const n=String(text||'').replace(/\s/g,'').length;return Math.max(1,n/280*60);}
-function isAudioTooLong(text,durationSec){if(!(durationSec>0))return false;const exp=expectedSpeechSec(text);return durationSec>Math.max(8,exp*3+5);}
-// Keep free-form direction in the user message, never infer tags from substrings.
-function styleTagOf(){return '';}
-function tagTextOf(text){return text;}
-function splitBook(text,opts){return splitChapters(text,opts).chapters;}
-const CHAPTER_RULES=[
- {id:'chapter_cn',re:/^\s*\u3000{0,2}(\u7b2c[\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\u4e07\u4ebf\d\uFF10-\uFF19\s\u00b7\uFF61\uFF0C,\u3001-]{1,12}[\u7ae0\u56de\u8282\u96c6\u5377\u90e8\u7bc7\u62db\u5e55\u6bb5])([ \t\u3000:\uFF1A\u2014\u2013\-\.\uFF61]{0,3}[^\n]{0,40})?$/},
- {id:'volume_cn',re:/^\s*(\u7b2c[\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\u4e07\u4ebf\d\uFF10-\uFF19]{1,8}[\u5377\u7bc7\u90e8])([ \t\u3000:\uFF1A\u2014\u2013\-\.\uFF61]{0,3}[^\n]{0,40})?$/},
- {id:'special_cn',re:/^\s*[#*\u3000 ]{0,3}(\u5e8f\u7ae0|\u5e8f\u8a00|\u5e8f\u5e55|\u6954\u5b50|\u5f15\u5b50|\u524d\u8a00|\u5f00\u7bc7|\u756a\u5916(?:\u7bc7)?|\u5916\u4f20|\u540e\u8bb0|\u9644\u5f55|\u7ec8\u7ae0|\u81f4\u8c22|\u7ed3\u8bed|\u81f4\u8bfb\u8005|\u4ee3\u5e8f|\u5377\u9996\u8bed|\u5185\u5bb9\u7b80\u4ecb)([ \t\u3000:\uFF1A\u2014\u2013\-\.\uFF61]{0,3}[^\n]{0,40})?$/},
- {id:'chapter_en',re:/^\s*(chapter|section|part|prologue|epilogue|volume|book)\s+[ivxlcdm\d]+([:\-\.\s].{0,40})?$/i},
- {id:'number_dot',re:/^\s*\d{1,4}[\u3001.\uFF61:\uFF1A\s][^\n]{1,40}$/},
- {id:'num_chapter',re:/^\s*\u7b2c[\d\uFF10-\uFF19]{1,5}[ \t\u3000]+[^\n]{1,40}$/},
- {id:'paren_num',re:/^\s*[\(\[\{\uFF08\u3010]\s*\d{1,4}\s*[\)\]\}\uFF09\u3011][^\n]{0,40}$/},
- {id:'bare_num',re:/^[\s\u3000]*[\d\uFF10-\uFF19]{1,4}[\s\u3000]*$/},
- {id:'bare_cn_num',re:/^[\s\u3000]*[\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343]{1,6}[\s\u3000]*$/}
-];
-// Each heading is keyed by its source line, never by its (possibly repeated) title.
-function buildChapters(text,titles){
- const lines=text.split('\n'),byLine=new Map(titles.map(t=>[t.index,t])),chapters=[];
- let title='正文',sourceHeading=false,buf=[];
- const push=()=>{const body=buf.join('\n').trim();if(body||sourceHeading)chapters.push({id:uid(),title,text:body,sourceHeading,status:'raw',segments:[]});buf=[];};
- lines.forEach((line,index)=>{const hit=byLine.get(index);if(hit){push();title=hit.title;sourceHeading=true;}else buf.push(line);});push();return chapters;
-}
-function headingText(line){return line.trim().replace(/^(?:#{1,6}\s*|={2,}\s*|【\s*|\[\s*)/,'').replace(/(?:\s*={2,}|\s*】|\s*\])$/,'').trim();}
-function titleCandidates(text,rule){
- return text.split('\n').flatMap((line,index)=>{
-  const title=rule.id==='custom'?line.trim():headingText(line);rule.re.lastIndex=0;if(!rule.re.test(title)||title.length>60)return [];
-  if(rule.id!=='custom'&&/[，。；;]$/.test(title))return [];
-  if(['chapter_cn','volume_cn','special_cn'].includes(rule.id)){
-   const boundary=rule.id==='special_cn'?/^(?:序章|序言|序幕|楔子|引子|前言|开篇|番外(?:篇)?|外传|后记|附录|终章|致谢|结语|致读者|代序|卷首语|内容简介)/:/^第[^章回节集卷部篇招幕段]{1,12}[章回节集卷部篇招幕段]/;
-   const m=title.match(boundary);if(!m)return [];const tail=title.slice(m[0].length);
-   // Padded Arabic chapter numbers also delimit titles without a separating space.
-   const padded=/^第[0０][\d\uFF10-\uFF19]{2,}[章回节集卷部篇招幕段]/.test(m[0]);
-   if(tail&&!/^[\s:：—–\-.｡]/.test(tail)&&!padded)return [];
-  }
-  return [{line,index,title:line.trim()}];
- });
-}
-function scoreSplit(titles,text){if(!titles.length)return -1e9;const lines=text.split('\n');const lengths=titles.map((t,i)=>(titles[i+1]?.index??lines.length)-t.index-1);return lengths.filter(n=>n>0).length/titles.length;}
-function filterTitleLines(cands){return cands;}
-function splitChapters(text,opts={}){
- text=String(text).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');if(!text.trim())throw Error('书籍内容为空');
- let titles=[],ruleId='none',candidates=[];const forced=opts.ruleId&&opts.ruleId!=='auto';
- if(forced){const rule=opts.ruleId==='custom'&&opts.customPattern?{id:'custom',re:safeTitleRegex(opts.customPattern)}:CHAPTER_RULES.find(r=>r.id===opts.ruleId);if(!rule)throw Error('切章规则不存在');titles=titleCandidates(text,rule);ruleId=rule.id;}
- else{
-  const strong=['wrapped','chapter_cn','volume_cn','special_cn','chapter_en','num_chapter'];
-  candidates=CHAPTER_RULES.map(rule=>({ruleId:rule.id,titles:titleCandidates(text,rule)}));
-  candidates.unshift({ruleId:'wrapped',titles:text.split('\n').flatMap((line,index)=>/^\s*={2,}\s*\S.{0,120}={2,}\s*$/.test(line)?[{line,index,title:line.trim()}]:[])});
-  const wrapped=candidates.find(x=>x.ruleId==='wrapped');
-  const primary=wrapped.titles.length>=2?[wrapped]:candidates.filter(x=>strong.includes(x.ruleId)&&x.titles.length);
-  if(primary.length){const hits=new Map();for(const item of primary)for(const t of item.titles)hits.set(t.index,t);titles=[...hits.values()].sort((a,b)=>a.index-b.index);ruleId=primary[0].ruleId+(primary.length>1?'+mixed':'');}
-  else{
-   // Numbered lists cannot silently become chapters. Weak formats need substantial bodies
-   // and a blank line boundary; explicitly selected numeric rules remain available.
-   const lines=text.split('\n');const weak=candidates.filter(x=>x.titles.length>=2&&text.length/x.titles.length>=120&&x.titles.every(t=>t.index===0||!lines[t.index-1].trim())).sort((a,b)=>b.titles.length-a.titles.length);
-   if(weak.length){titles=weak[0].titles;ruleId=weak[0].ruleId;}
-  }
- }
- const chapters=buildChapters(text,titles),recovered=chapters.map(c=>(c.sourceHeading?c.title+'\n':'')+c.text).join('\n');
- const complete=normalize(recovered)===normalize(text);
- if(!complete)throw Error('切章校验失败：原文未完整保留，请更换规则');
- return {chapters,report:{ruleId,count:titles.length,auto:!forced,failed:!titles.length,singleChapter:!forced&&!titles.length,sourceCharacters:normalize(text).length,preservedCharacters:normalize(recovered).length,sourceCoverage:1,emptyChapters:chapters.filter(c=>!c.text.trim()).length,candidates:candidates.map(x=>({ruleId:x.ruleId,count:x.titles.length,score:scoreSplit(x.titles,text)}))}};
-}
-function safeTitleRegex(src){let s=String(src||"").trim();if(!s)throw Error("\u81ea\u5b9a\u4e49\u89c4\u5219\u4e3a\u7a7a");if(s.indexOf("*")>=0){const parts=s.split("*").map(p=>p.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));const NUM="[\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\u4e07\\d\uFF10-\uFF19\\s\u00b7\uFF61\uFF0C,\u3001-]{1,12}";s=parts.join(NUM);}if(s.length>300)throw Error("\u81ea\u5b9a\u4e49\u89c4\u5219\u8fc7\u957f");try{return new RegExp("^\\s*"+s+"([^\\n]{0,40})?$");}catch(e){throw Error("标题规则无效，请检查括号或使用第*章这样的模板");}}
 const SPLIT_PROBE_PROMPT=ModelPrompts.split;
-
-function isBitPart(name,bookChars){
-  const s=String(name||'').trim();
-  if(!s||s==='旁白'||s==='广告'||s==='未知角色'||s==='未识别角色')return false;
-  if(bookChars&&bookChars.some(r=>r.name===s&&!r.bitPart))return false;
-  if(/^某[\u4e00-\u9fa5a-zA-Z]$/.test(s))return true;
-  if(/^(路人|群众|群演|龙套|围观|看客|人群|众人|大家|百姓|村民|士兵|侍卫|家丁|丫鬟|宫女|太监|喽啰|店小二|伙计|小厮|船夫|车夫|无名|佚名)([甲乙丙丁一二三四五六七八九十\dABab]*号?)?$/.test(s))return true;
-  // 组织/帮派类集体名：黑莲十一人、青城七子、丐帮众人等，按集体建档
-  if(/^[\u4e00-\u9fa5]{2,}(十一人|七子|八仙|十八罗汉|众人|诸人|等人|一行人|一伙人)$/.test(s))return true;
-  if(/^(路人|群众|群演|龙套)[\u4e00-\u9fa5]{1,3}$/.test(s))return true;
-  if(/^(路人|群众|群演|龙套)[甲乙丙丁ABab\d号]+$/.test(s))return true;
-  return false;
-}
-function bitPartVoiceDesc(name){
-  const s=String(name||'');
-  const old=/老|爷爷|奶奶|婆婆|大爷|大妈|伯/.test(s);
-  const female=/婶|妈|婆|奶奶|妪|姑|嫂|姐|妹|姑娘|小姐|女孩|女生|夫人|公主|宫女|丫鬟/.test(s);
-  const male=/叔|爷|伯|公子|少爷|兄弟|哥哥|弟弟|先生|大哥|小哥|小伙|汉|和尚|道士|店小二|伙计|小厮|船夫|车夫|士兵|侍卫|家丁/.test(s);
-  const child=/小孩|孩子|小娃|童|少年宫|小女孩|小男孩/.test(s);
-  if(child)return female||/女孩/.test(s)?'六七岁的小女孩，说话奶声奶气':'七八岁的小男孩，说话清脆稚嫩';
-  if(female)return old?'五十多岁的妇人，嗓音温和略带沙哑':'三十多岁的女子，声音亲切自然';
-  if(male)return old?'六十多岁的老汉，嗓音苍老粗粝，中气十足':'三十多岁的男子，声音沉稳自然';
-  return '声音自然清晰';
-}
-function splitEnsemble(name){
-  const s=String(name||'').trim();
-  if(!s||s==='旁白'||s==='广告'||s==='未知角色'||s==='未识别角色')return null;
-  const t=s.replace(/(齐声(说道|说|道)?|异口同声(地)?(说|道)?|一起(说|道|说道|喊道)?|同时(说|道)?|[两二]人)$/,'').trim();
-  if(!t||isBitPart(t))return null;
-  let parts=t.split(/[、，,/\s+＋&×＼|｜]/).map(x=>x.trim()).filter(x=>x&&x!=='旁白'&&x!=='广告'&&x!=='未知角色'&&x!=='未识别角色');
-  if(parts.length<2)parts=t.split(/(?:和|与|跟|同|及|以及|\+)/).map(x=>x.trim()).filter(x=>x&&x!=='旁白'&&x!=='广告'&&x!=='未知角色'&&x!=='未识别角色');
-  if(parts.length<2||parts.some(p=>isBitPart(p)))return null;
-  return parts;
-}
-function chapterWarnings(chapters){const seen=new Set(),duplicates=new Set();for(const c of chapters){const n=c.title.match(/^第(\d+)(?:章|[ \t])/);if(!n)continue;const key=Number(n[1]);if(seen.has(key))duplicates.add(key);seen.add(key);}const warnings=[];if(duplicates.size)warnings.push('原文含重复章节编号：'+[...duplicates].join('、')+'；已按文件顺序保留。');if(seen.size>1){const max=Math.max(...seen),min=Math.min(...seen),missing=[];if(max-min<10000)for(let i=min;i<=max;i++)if(!seen.has(i))missing.push(i);if(missing.length)warnings.push('原文章节编号不连续，缺少：'+missing.slice(0,20).join('、')+(missing.length>20?'等':'')+'；请核对来源文件。');}return warnings;}
 function makeState(){return {version:1,books:[],voices:[],tasks:[],settings:Settings.normalize(),read:{},usage:[]};}
-const CN_DIGIT={'零':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
-function cnAgeNum(desc){const s=String(desc||'');const m=s.match(/[零一二两三四五六七八九十百\d]+(?=(?:多|余|几)?\s*岁)/);if(!m)return null;const t=m[0];if(/^\d+$/.test(t))return parseInt(t,10);if(t.includes('百'))return null;if(t.includes('十')){const parts=t.split('十');const tens=parts[0]===''||parts[0]==='一'?1:CN_DIGIT[parts[0]];const ones=parts[1]?CN_DIGIT[parts[1]]:0;if(tens==null||ones==null)return null;return tens*10+ones;}if(t.length>2)return null;if(t.length===2)return CN_DIGIT[t[0]]??null;return CN_DIGIT[t]??null;}
-function genderOf(desc){const s=String(desc||'');if(/女|姑娘|女孩|小姐|夫人|妻子|母亲|娘|姐|妹|公主|女王|婆|奶奶|师太|姑姑|嫂|\b(?:female|woman|girl)\b/i.test(s))return 'f';if(/男|汉|小伙|父亲|丈夫|兄弟|哥哥|弟弟|王子|国王|爷爷|大爷|老爷|公子|少爷|和尚|道士|\b(?:male|man|boy)\b/i.test(s))return 'm';return null;}
-function voiceAgeOf(description){
- const s=String(description||''),n=cnAgeNum(s)??Number(s.match(/\b(\d{1,3})\s*(?:[- ]year[- ]old|years?\s+old|yo\b)/i)?.[1]||NaN);
- if(Number.isFinite(n))return n<13?'child':n<40?'young':n<60?'middle':'old';
- if(/儿童|孩童|幼童|幼儿|小孩|孩子|小女孩|小男孩|童声|女童|男童|奶声奶气|\b(?:child|children|kid|infant|toddler)\b/i.test(s))return 'child';
- if(/老年|老人|老者|年迈|苍老|爷爷|奶奶|\b(?:old|elderly|senior)\b/i.test(s))return 'old';
- if(/中年|\bmiddle[- ]aged?\b/i.test(s))return 'middle';
- if(/少年|少女|青年|年轻|\b(?:young|youthful|teen|teenager|adolescent)\b/i.test(s))return 'young';
- return null;
-}
-// Descriptions are authoritative; older libraries can fall back to acoustic names.
-function voiceDemographics(voice){const description=typeof voice==='string'?voice:voice?.description,name=typeof voice==='object'?voice?.name:'';return {gender:genderOf(description)||genderOf(name)||'unknown',age:voiceAgeOf(description)||voiceAgeOf(name)||'unknown'};}
-function voiceMatchesTarget(voice,target){const attrs=voiceDemographics(voice);return (target.gender==='unknown'||attrs.gender===target.gender)&&(target.age==='unknown'||attrs.age===target.age);}
-function featSim(a,b){const clean=s=>String(s||'').replace(/[的了着呢吗是候很非常十分比较有点儿之与和及或、，。；：,.!？?「」『』“”''""（）()…—·\s]/g,'');const grams=s=>{const set=new Set();const t=clean(s);for(let i=0;i+1<t.length;i++)set.add(t.slice(i,i+2));return set;};const A=grams(a),Bs=grams(b);if(!A.size||!Bs.size)return 0;let inter=0;for(const g of A)if(Bs.has(g))inter++;return inter/Math.min(A.size,Bs.size);}
-function presetDesc(id){if(id==='默认嗓音')return '随服务集群选择默认嗓音';const chinese={'冰糖':'中文青年女性','茉莉':'中文中年女性','苏打':'中文青年男性','白桦':'中文中年男性'};return chinese[id]||(['Mia','Chloe'].includes(id)?'英文女声':'英文男声');}
-// Acoustic vocabulary is used only to derive a short display name.
-const VOICE_WORDS=/奶声奶气|中气十足|颗粒感|气泡音|气声|鼻音|胸腔共鸣|磁性|开朗|清朗|清亮|清脆|清晰|低沉|温润|温柔|温和|亲切|自然|沉稳|稳重|沙哑|嘶哑|粗粝|粗犷|苍老|稚嫩|甜美|甜软|柔软|柔和|柔媚|娇柔|浑厚|醇厚|洪亮|有力|细腻|明亮|尖细|尖锐|轻柔|轻盈|轻细|干净|清冷|冷淡|冷峻|平静|活泼|俏皮|爽朗|慵懒|干练|利落|严肃|慈祥|随性|热情|清越|空灵|通透|圆润|饱满|清澈|轻快|舒缓|缓慢|急促|紧凑|流畅|连贯|铿锵|低哑|中低音|中高音|低音|中音|高音|轻声|重音|气息感|气息充足|咬字清楚|吐字清晰|尾音上扬|尾音下沉|语速适中|语速较快|语速较慢|普通话|粤语|四川话|东北话|上海话|台湾腔|北京口音|英语|英文|中文|美式口音|英式口音/;
-const VOICE_TRAITS=new RegExp('(?:(?:略带|略显|稍带|稍显|有些|有点|轻微|明显|较为|略|稍|偏|微|很|少量|不太|不够|没有|不|无))?(?:'+VOICE_WORDS.source+')','g');
-function cleanVoiceDescription(description){
- return String(description||'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim();
-}
-function missingVoiceDescription(value){return !value||/^(?:自然(?:清晰)?(?:的)?声(?:音|线)|自然朗读|男声|女声|声音自然)[。！!\s]*$/.test(String(value).trim());}
-function shortVoiceName(description){
- const s=cleanVoiceDescription(description),age=cnAgeNum(s),stage=age!=null?(age<13?'儿童':age<18?'少年':age<40?'青年':age<60?'中年':'老年'):(s.match(/儿童|少年|青年|中年|老年/)?.[0]||''),gender=genderOf(s);
- const trait=((s.match(VOICE_TRAITS)||[]).find(x=>!['中文','英文','英语','普通话'].includes(x)&&!/^(不|无|没有)/.test(x))||'自然').match(VOICE_WORDS)?.[0]||'自然';
- return trait+stage+(gender==='f'?'女性':gender==='m'?'男性':'声音');
-}
 function nextBookCoverColor(books){
  const counts=new Map(COVER_STYLES.map(s=>[s.color,0]));
  for(const b of books){const color=/^#[a-f0-9]{6}$/i.test(b.coverColor||'')?b.coverColor.toLowerCase():COVER_STYLES[0].color;if(counts.has(color))counts.set(color,counts.get(color)+1);}
  return COVER_STYLES.reduce((best,s)=>counts.get(s.color)<counts.get(best.color)?s:best).color;
 }
 function normalizeBookMetadata(b){if(!b.sourceFile)b.sourceFile=b.name;if(b.author==null){const name=String(b.name||'');const match=name.match(/^(.+?)\s+by\s+(.{1,40})$/i)||name.match(/^(.+?)by([\u3400-\u9fff·]{1,40})$/i);if(match){b.name=match[1].trim();b.author=match[2].trim();}}return b;}
-function normalizeVoice(v){v.description=cleanVoiceDescription(v.description);if(!v.name)v.name=shortVoiceName(v.description);return v;}
 class Engine{
  constructor(io,state){this.io=io;this.features={...FEATURES,...io.features};this.state=state||makeState();for(const t of (this.state.tasks||[])){
   if(['done','cancelled'].includes(t.status))continue;
@@ -336,8 +226,19 @@ class Engine{
   // checkpoint must see the committed model fields, never a stale form copy.
   await this.persist();
   const operation=this.saveChain.catch(()=>{}).then(async()=>{
+   const prevProvider=this.state.settings.ttsProvider||'mimo';
    const result=await this.io.saveModelConfiguration(provider,patch,credential);
-   Object.assign(this.state.settings,patch);if(provider==='llm')this.state.settings.llmUserConfigured=true;
+   Object.assign(this.state.settings,patch);
+   if(provider==='llm')this.state.settings.llmUserConfigured=true;
+   if(provider==='tts'){
+    const nextProvider=this.state.settings.ttsProvider||'mimo';
+    if(nextProvider!==prevProvider){
+     this.state.settings.defaultVoicesByProvider=this.state.settings.defaultVoicesByProvider||{};
+     this.state.settings.defaultVoicesByProvider[prevProvider]=Settings.clone(this.state.settings.defaultVoices);
+     const restored=this.state.settings.defaultVoicesByProvider[nextProvider]||Settings.defaultVoicesFor(this.state.settings);
+     this.state.settings.defaultVoices=Settings.clone(restored);
+    }
+   }
    return result;
   });
   this.saveChain=operation;const result=await operation;this.listeners.forEach(fn=>fn());return result;
@@ -664,8 +565,18 @@ class Engine{
  async addBook(name,text,splitOpts){const r=splitChapters(text,splitOpts);const b={id:uid(),name:name.replace(/\.(txt|epub)$/i,''),sourceFile:name,coverColor:nextBookCoverColor(this.state.books),chapters:r.chapters,characters:[{name:'旁白',description:'声音清晰自然',aliases:[],voice:this.resolveDefaultVoice(this.state.settings.defaultVoices.narrator,true)}],created:Date.now(),policy:null,voiceDefaults:Settings.clone(this.state.settings.defaultVoices),presetLeadVoices:{version:1,maleLead:null,femaleLead:null},mergeSuggestions:[],splitReport:r.report,splitRule:(splitOpts&&splitOpts.ruleId)||'auto',splitCustom:(splitOpts&&splitOpts.customPattern)||'',_rawText:String(text)};normalizeBookMetadata(b);b.importWarnings=chapterWarnings(b.chapters);this.state.books.push(b);for(const c of b.chapters)this.touch(c);await this.persist();return b;}
   async resplitBook(bid,splitOpts){const b=this.book(bid);const made=b.chapters.some(c=>(c.segments||[]).length||c.audio);if(made)throw Error('已有标注或音频的书不能重切，请删书重导');const r=splitChapters(b._rawText||b.chapters.map(c=>c.title+'\n'+(c.text||'')).join('\n'),splitOpts);b.chapters=r.chapters;b.splitReport=r.report;b.splitRule=(splitOpts&&splitOpts.ruleId)||'auto';b.splitCustom=(splitOpts&&splitOpts.customPattern)||'';b.characters=b.characters.filter(x=>x.name==='旁白');b.importWarnings=chapterWarnings(b.chapters);for(const c of b.chapters)this.touch(c);await this.persist();return b;}
  async importVoice(file){if(!['wav','mp3'].includes(file.format))throw Error('仅支持 WAV / MP3 参考样本');if(Math.ceil(file.size/3)*4+32>10000000)throw Error('样本编码后超过 10 MB，请先压缩或截取');const d=cleanVoiceDescription(file.description||file.name.replace(/\.[^.]+$/,''));const v={id:uid(),name:shortVoiceName(d),description:d,sample:file.id,format:file.format,source:'import',enabled:true,tested:false};this.state.voices.push(v);await this.persist();return v;}
+ ttsAdapter(settings=this.state.settings){return TtsAdapters.adapterFor(settings);}
+ ttsCapabilities(settings=this.state.settings){return this.ttsAdapter(settings).capabilities(settings);}
+ ttsPresets(settings=this.state.settings){return this.ttsAdapter(settings).presets(settings);}
+ defaultVoicesForCurrentTts(settings=this.state.settings){return this.ttsAdapter(settings).defaultVoices();}
  taskPriority(t){const list=this.pendingOrder(),index=list.indexOf(t);return index<0?20:60-40*index/Math.max(1,list.length);}
- modelLimit(model){const s=this.state.modelLimits?.[model];if(s?.limited)return (this.io.now?.()??Date.now())<s.until?0:1;return model==='mimo-v2.5-tts-voiceclone'?this.features.cloneConcurrency:this.ttsLimit();}
+ modelLimit(model){
+  const s=this.state.modelLimits?.[model];
+  if(s?.limited)return (this.io.now?.()??Date.now())<s.until?0:1;
+  if(model==='mimo-v2.5-tts-voiceclone')return this.features.cloneConcurrency;
+  if(model==='minimax-files-upload'||model==='minimax-voice-clone')return 1;
+  return this.ttsLimit();
+ }
  requestScheduler(){if(!this._requestScheduler)this._requestScheduler=new Scheduler(()=>this.ttsLimit(),model=>this.modelLimit(model));return this._requestScheduler;}
  recordMetric(metric){try{this.io.requestMetric?.(metric);}catch(_){} }
  async referenceAudio(id){
@@ -698,18 +609,20 @@ class Engine{
    let slot;const started=Date.now();
    try{
     if(shouldPause())throw Error('任务已暂停');
-    if(provider==='tts')slot=await this.requestScheduler().acquire(body.model,options.priority??100,shouldPause);
-    const r=await this.io.request(provider,body,settings);
+    if(provider==='tts')slot=await this.requestScheduler().acquire(options.modelKey||body?.model||this.ttsAdapter(settings).id,options.priority??100,shouldPause);
+    const r=options.transport?await this.io.request(provider,body,settings,options.transport):await this.io.request(provider,body,settings);
     const failure=r.error||(r.base_resp&&Number(r.base_resp.status_code)!==0?{message:r.base_resp.status_msg,code:r.base_resp.status_code}:null);
     if(failure){const message=failure.message||'服务商拒绝请求',e=new ApiError(provider==='tts'?friendlyTtsError(message):message,failure.code,false);e.code=failure.code||'';e.detail=message;throw e;}
-    if(r.usage)this.state.usage.push({provider,model:body.model,at:Date.now(),...r.usage});this.state.usage=this.state.usage.slice(-100);
-    const limited=this.state.modelLimits?.[body.model];if(provider==='tts'&&limited?.limited&&(this.io.now?.()??Date.now())>=limited.until){limited.successes++;if(limited.successes>=10){limited.limited=false;await this.persist();}}
-    this.recordMetric({provider,model:body.model,attempt:n+1,queueMs:slot?.queueMs||0,elapsedMs:Date.now()-started,ok:true,usage:r.usage});return r;
+    const modelTag=options.modelKey||body?.model||this.ttsAdapter(settings).id;
+    if(r.usage)this.state.usage.push({provider,model:modelTag,at:Date.now(),...r.usage});this.state.usage=this.state.usage.slice(-100);
+    const limited=this.state.modelLimits?.[modelTag];if(provider==='tts'&&limited?.limited&&(this.io.now?.()??Date.now())>=limited.until){limited.successes++;if(limited.successes>=10){limited.limited=false;await this.persist();}}
+    this.recordMetric({provider,model:modelTag,attempt:n+1,queueMs:slot?.queueMs||0,elapsedMs:Date.now()-started,ok:true,usage:r.usage});return r;
    }catch(e){
+    const modelTag=options.modelKey||body?.model||this.ttsAdapter(settings).id;
     e.provider=provider;e.retryable=isNetworkRetryable(e);last=e;
     const delay=Number.isFinite(e.retryAfterMs)&&e.retryAfterMs>=0?e.retryAfterMs:Math.min(60000,(e.status===429?10000:1000)*2**n);
-    if(provider==='tts'&&e.status===429&&e.retryable){this.state.modelLimits=this.state.modelLimits||{};this.state.modelLimits[body.model]={limited:true,until:(this.io.now?.()??Date.now())+delay,successes:0};await this.persist();}else if(provider==='tts'&&this.state.modelLimits?.[body.model]?.limited)this.state.modelLimits[body.model].successes=0;
-    this.recordMetric({provider,model:body.model,attempt:n+1,queueMs:slot?.queueMs||0,elapsedMs:Date.now()-started,ok:false,status:e.status||0});
+    if(provider==='tts'&&e.status===429&&e.retryable){this.state.modelLimits=this.state.modelLimits||{};this.state.modelLimits[modelTag]={limited:true,until:(this.io.now?.()??Date.now())+delay,successes:0};await this.persist();}else if(provider==='tts'&&this.state.modelLimits?.[modelTag]?.limited)this.state.modelLimits[modelTag].successes=0;
+    this.recordMetric({provider,model:modelTag,attempt:n+1,queueMs:slot?.queueMs||0,elapsedMs:Date.now()-started,ok:false,status:e.status||0});
     if(e.networkWait||e.checkpointRetryable||e.message==='任务已暂停'||shouldPause())break;
     if(!isNetworkRetryable(e)||n>=budget.limit){e.requestFailed=true;e.requestRetries=n;break;}
     budget.used++;await options.onRetry?.(budget.used);
@@ -754,12 +667,13 @@ class Engine{
  }
  async saveSpeechAudio(base64,text,options={}){
   options.budget=options.budget||this.speechRetryBudget(options);
+  const audioFormat=options.audioFormat||'wav';
   if(options.silenceProcessingVersion===SILENCE_PROCESSING_VERSION){
    if(!this.io.processSpeechAudio||!this.io.saveRawAudio)throw Error('当前版本缺少音频处理能力，请更新应用');
-   const raw=options.rawFile||await this.io.saveRawAudio(base64,'wav');
+   const raw=options.rawFile||await this.io.saveRawAudio(base64,audioFormat);
    let repetitionEvidence=options.pendingRaw?.repetitionEvidence;
    if(options.pendingRaw?.repetitionCheckVersion!==AudioQuality.REPETITION_CHECK_VERSION||!repetitionEvidence){
-    const source=typeof base64==='string'?base64:raw.playable===false?'':(await this.io.readAudio(raw.id)).base64;
+    const source=audioFormat==='wav'&&typeof base64==='string'?base64:raw.playable===false?'':(await this.io.readAudio(raw.id)).base64;
     const {base64:unused,...evidence}=AudioQuality.repetitionCandidate(source,text);repetitionEvidence=evidence;
    }
    const suspectedRepeat=!!repetitionEvidence?.suspected;
@@ -783,7 +697,7 @@ class Engine{
   }
   const analysis=AudioQuality.analyzeSpeech(base64,text,options.finishReason);
   // The raw writer validates separately and archives invalid bytes as non-playable diagnostics.
-  const raw=options.rawFile||(this.io.saveRawAudio?await this.io.saveRawAudio(base64,'wav'):analysis.supported?await this.io.saveAudio(base64,'wav'):null);
+  const raw=options.rawFile||(this.io.saveRawAudio?await this.io.saveRawAudio(base64,audioFormat):analysis.supported?await this.io.saveAudio(base64,audioFormat):null);
   const pendingRaw=raw?{file:raw,text,finishReason:options.finishReason||'stop',playable:analysis.supported,qualityApproved:!analysis.hardIssues.length}:null;
   if(raw)options.budget.rawAudioIds=[...new Set([...options.budget.rawAudioIds,raw.id])];
   await options.onQuality?.({rawAudioIds:[...options.budget.rawAudioIds],qualityAttempts:options.budget.used,pendingRaw,qualityIssues:analysis.issues,qualityStatus:'checking',generationVersion:GENERATION_VERSION});
@@ -857,7 +771,7 @@ class Engine{
    const version=JSON.stringify(c.segments),audible=c.segments.filter(x=>!x.skip&&!x.isAd&&x.audio!=='skip');
    let merged=null;
    if(audible.every(x=>x===s||x.audio)){
-    merged=await this.io.mergeAudio(audible.map(x=>x===s?file.id:x.audio),segmentPausesFor(audible.map(x=>x.text)));
+    merged=await this.io.mergeAudio(audible.map(x=>x===s?file.id:x.audio),segmentPausesFor(audible.map(x=>x.text)),{master:true});
     if(!unchanged()||JSON.stringify(c.segments)!==version){s.retryError='章节在合并期间发生修改，请重新合成此句';return false;}
    }
    s.audio=file.id;s.durMs=Math.round(file.duration*1000);s.generationVersion=GENERATION_VERSION;
@@ -882,25 +796,60 @@ class Engine{
    if(acquired)this._releaseTtsSlot();this._activeSegments.delete(lock);this.touch(c);await this.persist();
   }
  }
+ async ensureRemoteVoice(voice,adapter,options={}){
+  const settings=this.state.settings;
+  const bindingKey=adapter.bindingKey(settings);
+  const existing=voice.remoteBindings?.[bindingKey];
+  if(existing?.voiceId&&existing.sampleHash===voice.sample)return existing.voiceId;
+  this._remoteVoiceJobs=this._remoteVoiceJobs||new Map();
+  const lockKey=bindingKey+':'+voice.id+':'+voice.sample;
+  if(this._remoteVoiceJobs.has(lockKey))return this._remoteVoiceJobs.get(lockKey);
+  const job=(async()=>{
+   const uploadSpec=adapter.buildUploadVoiceRequest({voice,settings});
+   const uploadRes=await this.request('tts',uploadSpec.body,options.shouldPause,{priority:options.priority,retryBudget:options.budget,modelKey:uploadSpec.model,transport:uploadSpec.transport});
+   const fileId=adapter.parseUploadVoiceResponse(uploadRes);
+   const cloneSpec=adapter.buildCloneVoiceRequest({fileId,voice,settings});
+   const cloneRes=await this.request('tts',cloneSpec.body,options.shouldPause,{priority:options.priority,retryBudget:options.budget,modelKey:cloneSpec.model,transport:cloneSpec.transport});
+   const remoteVoiceId=adapter.parseCloneVoiceResponse(cloneRes,cloneSpec.voiceId);
+   if(!remoteVoiceId)throw Error('云端声音克隆未返回有效音色 ID');
+   voice.remoteBindings={...(voice.remoteBindings||{}),[bindingKey]:{voiceId:remoteVoiceId,sampleHash:voice.sample,createdAt:this.io.now?.()??Date.now()}};
+   await this.persist();
+   return remoteVoiceId;
+  })().finally(()=>{if(this._remoteVoiceJobs.get(lockKey)===job)this._remoteVoiceJobs.delete(lockKey);});
+  this._remoteVoiceJobs.set(lockKey,job);
+  return job;
+ }
  async synthesizePart(text,model,ref,style,options){
+  const adapter=options.adapter||this.ttsAdapter();
+  const isPreset=options.isPreset!==undefined?options.isPreset:model!=='mimo-v2.5-tts-voiceclone';
   let pending=options.pendingRaw?.text===text?options.pendingRaw:null;
   while(true){
    if(options.shouldPause?.())throw Error('任务已暂停');
-   let data,finishReason,silenceProcessingVersion;
+   let data,rawFile=pending?.file||null,audioFormat='wav',finishReason,silenceProcessingVersion;
    if(pending){
     silenceProcessingVersion=pending.silenceProcessingVersion;
     if(silenceProcessingVersion!==SILENCE_PROCESSING_VERSION)data=(await this.io.readAudio(pending.file.id)).base64;
     finishReason=pending.finishReason;
    }
    else{
-    const messages=[...(options.speechPrompt?[{role:'user',content:options.speechPrompt}]:[]),{role:'assistant',content:text}];
-    let r;try{r=await this.request('tts',{model,messages,audio:{format:'wav',voice:ref}},options.shouldPause,{priority:options.priority,retryBudget:options.budget,onRetry:used=>options.onQuality?.({retryAttempts:used,qualityAttempts:used,qualityStatus:'checking'})});}catch(e){if(isTextLengthError(e))e.ttsTextLength=true;throw e;}
-    data=r.choices?.[0]?.message?.audio?.data;finishReason=r.choices?.[0]?.finish_reason;
-    data=typeof data==='string'?data:'';
+    const spec=adapter.buildSynthesizeRequest({
+     text,voiceRef:ref,isPreset,speechPrompt:options.speechPrompt,emotion:style,delivery:options.delivery,scene:options.scene,speaker:options.speaker,settings:this.state.settings
+    });
+    const useTransport=adapter.id==='mimo'?undefined:spec.transport;
+    let r;try{r=await this.request('tts',spec.body,options.shouldPause,{priority:options.priority,retryBudget:options.budget,modelKey:spec.model||model,transport:useTransport,onRetry:used=>options.onQuality?.({retryAttempts:used,qualityAttempts:used,qualityStatus:'checking'})});}catch(e){if(isTextLengthError(e))e.ttsTextLength=true;throw e;}
+    if(r?.audioFile){
+     rawFile=r.audioFile;audioFormat=r.audioFile.format||'wav';data='';finishReason='stop';
+    }else{
+     const parsed=adapter.parseSynthesizeResponse(r);
+     data=typeof parsed.base64==='string'?parsed.base64:'';
+     audioFormat=parsed.format||'wav';
+     finishReason=parsed.finishReason||'stop';
+     if(parsed.usage&&!r.usage){this.state.usage.push({provider:'tts',model:spec.model||model,at:Date.now(),...parsed.usage});this.state.usage=this.state.usage.slice(-100);}
+    }
     silenceProcessingVersion=this.io.processSpeechAudio?SILENCE_PROCESSING_VERSION:undefined;
    }
    if(['content_filter','refusal'].includes(finishReason)){const error=new ApiError('内容审核未通过',0,false);error.code='1027';error.provider='tts';error.requestRetries=options.budget.used;throw error;}
-   try{return {...await this.saveSpeechAudio(data,text,{...options,pendingRaw:pending,rawFile:pending?.file,finishReason,silenceProcessingVersion}),speechPrompt:options.speechPrompt};}
+   try{return {...await this.saveSpeechAudio(data,text,{...options,pendingRaw:pending,rawFile,audioFormat,finishReason,silenceProcessingVersion}),speechPrompt:options.speechPrompt};}
    catch(e){
     e.provider='tts';e.requestRetries=options.budget.used;
     if(!e.qualityPending||!e.retryQuality||options.budget.used>=options.budget.limit)throw e;
@@ -910,11 +859,19 @@ class Engine{
    }
   }
  }
- presetPreviewKey(name){return 'v1:'+name;}
- async presetPreview(name){
-  if(!PRESETS.includes(name))throw Error('无效 MiMo 预设');
+ presetPreviewKey(idOrName){
+  const adapter=this.ttsAdapter();
+  const fullId=String(idOrName||'').startsWith('preset:')?idOrName:TtsAdapters.formatPresetId(adapter.id,idOrName);
+  const parsed=TtsAdapters.parsePresetId(fullId);
+  return parsed?.provider==='mimo'?'v1:'+parsed.voiceId:'v2:'+fullId;
+ }
+ async presetPreview(idOrName){
+  const adapter=this.ttsAdapter();
+  const fullId=String(idOrName||'').startsWith('preset:')?idOrName:TtsAdapters.formatPresetId(adapter.id,idOrName);
+  const preset=adapter.resolvePreset(fullId);
+  if(!preset)throw Error('无效 '+adapter.name+' 预设');
   if(!this.presetPreviewJobs)this.presetPreviewJobs=new Map();
-  const key=this.presetPreviewKey(name);
+  const key=this.presetPreviewKey(fullId);
   if(this.presetPreviewJobs.has(key))return this.presetPreviewJobs.get(key);
   const job=Promise.resolve().then(async()=>{
    if(!this.state.presetPreviews)this.state.presetPreviews={};
@@ -925,7 +882,7 @@ class Engine{
     // A removed/corrupt local file must not leave this preset permanently broken.
     delete this.state.presetPreviews[key];await this.persist();
    }
-   const file=await this.synthesize('山里的风停了，故事才刚刚开始。','preset:'+name);
+   const file=await this.synthesize('山里的风停了，故事才刚刚开始。',preset.fullId);
    this.state.presetPreviews[key]=file;await this.persist();return file;
   }).finally(()=>this.presetPreviewJobs.delete(key));
   this.presetPreviewJobs.set(key,job);return job;
@@ -936,18 +893,33 @@ class Engine{
    if(!this.io.silence)throw Error('当前版本不支持静音合成，请更新应用');
    return this.io.silence(punctSilenceMs(text),options.silenceRef||null);
   }
-  let model='mimo-v2.5-tts',ref='白桦',description=options.voiceDescription||'';
+  const adapter=this.ttsAdapter(),caps=adapter.capabilities(this.state.settings);
+  let ref='',isPreset=false,description=options.voiceDescription||'';
+  const budget=this.speechRetryBudget(options);
+  try{
   if(voice.startsWith('preset:')){
-   ref=voice.slice(7);if(!PRESETS.includes(ref))throw Error('无效 MiMo 预设');if(ref==='默认嗓音')ref='mimo_default';
+   const preset=adapter.resolvePreset(voice);
+   if(!preset){
+    const other=TtsAdapters.resolveAnyPreset(voice);
+    if(other){const otherName=TtsAdapters.providerOf(other.provider).name;throw Error('角色音色属于 '+otherName+' 预设，与当前语音引擎（'+adapter.name+'）不兼容，请在角色页重新选择音色');}
+    throw Error('无效 '+adapter.name+' 预设');
+   }
+   isPreset=true;ref=preset.remoteId;
   }else{
    const v=this.state.voices.find(v=>v.id===voice);if(!v)throw Error('角色音色未就绪');
-   const sample=await this.referenceAudio(v.sample);if(!sample.base64||sample.base64.length+32>10000000)throw Error('参考样本缺失或超过大小限制');
-   model='mimo-v2.5-tts-voiceclone';ref='data:audio/'+(v.format==='mp3'?'mpeg':'wav')+';base64,'+sample.base64;description=description||v.description;
+   description=description||v.description;
+   if(caps.cloneMode==='none')throw Error('当前语音引擎（'+adapter.name+'）不支持参考音频克隆，请改用引擎预设音色');
+   if(caps.cloneMode==='remote_register'){
+    ref=await this.ensureRemoteVoice(v,adapter,{...options,budget});
+   }else{
+    const sample=await this.referenceAudio(v.sample);if(!sample.base64||sample.base64.length+32>10000000)throw Error('参考样本缺失或超过大小限制');
+    ref='data:audio/'+(v.format==='mp3'?'mpeg':'wav')+';base64,'+sample.base64;
+   }
   }
-  const budget=this.speechRetryBudget(options);
-  const partOptions={...options,budget,voiceDescription:description,speechPrompt:this.speechDirection(voice,style,description,options.prompt,{...options,text})};
-  try{
-  if(!options.forceSplit&&text.length<=600&&!options.splitDraft){
+  const model=adapter.modelForSynthesis?adapter.modelForSynthesis({isPreset,settings:this.state.settings}):adapter.id;
+  const partOptions={...options,budget,adapter,isPreset,voiceDescription:description,speechPrompt:caps.styleMode==='instruct'?this.speechDirection(voice,style,description,options.prompt,{...options,text}):''};
+  const maxLen=caps.maxTextLength||600;
+  if(!options.forceSplit&&text.length<=maxLen&&!options.splitDraft){
    try{return await this.synthesizePart(text,model,ref,style,partOptions);}
    catch(e){if(options.shouldPause?.()||!e.ttsTextLength)throw e;}
   }
@@ -973,21 +945,30 @@ class Engine{
   }finally{this.setTaskRequestRetry(this.requestTask,budget.id,0);}
  }
  async design(description,text,options={}){
+  const adapter=this.ttsAdapter(),caps=adapter.capabilities(this.state.settings);
+  if(!caps.voiceDesign||!adapter.buildDesignRequest)throw Error('当前语音引擎（'+adapter.name+'）不支持 AI 设计音色');
   description=cleanVoiceDescription(description);if(!description)throw Error('请填写音色描述');
-  const custom=typeof text==='string'&&!!text.trim(),messages=[{role:'user',content:description}];
-  if(custom)messages.push({role:'assistant',content:text});
+  const custom=typeof text==='string'&&!!text.trim();
   const budget=this.speechRetryBudget(options);
   try{while(true){
-  const r=await this.request('tts',{model:'mimo-v2.5-tts-voicedesign',messages,audio:{format:'wav',optimize_text_preview:!custom}},options.shouldPause,{priority:options.priority,retryBudget:budget});
-  const message=r.choices?.[0]?.message,data=message?.audio?.data;
-  if(['content_filter','refusal'].includes(r.choices?.[0]?.finish_reason)){const error=new ApiError('内容审核未通过',0,false);error.code='1027';error.provider='tts';error.requestRetries=budget.used;throw error;}
+  const spec=adapter.buildDesignRequest({description,previewText:custom?text:'',settings:this.state.settings});
+  const useTransport=adapter.id==='mimo'?undefined:spec.transport;
+  const r=await this.request('tts',spec.body,options.shouldPause,{priority:options.priority,retryBudget:budget,modelKey:spec.model,transport:useTransport});
+  const parsed=adapter.parseDesignResponse(r,custom,text);
+  const data=parsed.base64;
+  if(['content_filter','refusal'].includes(parsed.finishReason)){const error=new ApiError('内容审核未通过',0,false);error.code='1027';error.provider='tts';error.requestRetries=budget.used;throw error;}
   if(!data){
    if(budget.used>=budget.limit){const error=new QualityError('音色设计没有返回样本，请人工处理',true);error.provider='tts';error.requestRetries=budget.used;throw error;}
    budget.used++;this.setTaskRequestRetry(this.requestTask,budget.id,budget.used);continue;
   }
   if(data.length+32>10000000)throw Error('设计样本编码后超过 10 MB，请缩短试听文本后重新设计');
-  const file=await this.io.saveAudio(data,'wav');
-  return {id:uid(),name:shortVoiceName(description),description,sample:file.id,format:'wav',source:'design',enabled:true,tested:false,previewText:custom?text:(message.final_text_preview||''),previewCustomized:custom,generationVersion:GENERATION_VERSION};
+  const fmt=parsed.format==='mp3'?'mp3':'wav';
+  const file=await this.io.saveAudio(data,fmt);
+  const voice={id:uid(),name:shortVoiceName(description),description,sample:file.id,format:fmt,source:'design',enabled:true,tested:false,previewText:parsed.previewText||'',previewCustomized:custom,generationVersion:GENERATION_VERSION};
+  if(parsed.remoteVoiceId&&adapter.bindingKey){
+   voice.remoteBindings={[adapter.bindingKey(this.state.settings)]:{voiceId:parsed.remoteVoiceId,sampleHash:file.id,createdAt:this.io.now?.()??Date.now()}};
+  }
+  return voice;
   }}finally{this.setTaskRequestRetry(this.requestTask,budget.id,0);}
  }
  async saveVoice(v){this.invalidateReferences();if(!v.sample)throw Error('请先生成样本');normalizeVoice(v);if(!this.state.voices.some(x=>x.id===v.id))this.state.voices.push(v);await this.persist();return v;}
@@ -1108,9 +1089,10 @@ class Engine{
   if(!await this.repairDirections(c,input,job,shouldPause))return null;
   c.analysisDraft.pending=queue;c.analysisDraft.batchSize=batchSize;this.touch(c);await this.persist();continue;
  }
- const batch=job.ids.map(id=>input[id]).filter(x=>x&&all[x.id]?.annotationStatus==='pending');if(!batch.length)continue;const offset=batch[0].id;const prev=b.chapters.slice(0,b.chapters.indexOf(c)).map(x=>x.summary||'').filter(Boolean).slice(-3).join('\n');
+ const batch=job.ids.map(id=>input[id]).filter(x=>x&&all[x.id]?.annotationStatus==='pending');if(!batch.length)continue;const offset=batch[0].id,chapterIdx=b.chapters.indexOf(c);const prev=b.chapters.slice(0,chapterIdx).map(x=>x.summary||'').filter(Boolean).slice(-3).join('\n');
 this.touch(c);c.analysisDraft.pending=[job,...queue].map(x=>({...x,ids:[...x.ids]}));await this.persist();
-const promptText=ModelPrompts.annotation({text:c.text,characters:b.characters.map(({name,description,background,aliases,storyRole,bitPart,bitPartSource})=>({name,description,background,aliases,storyRole,bitPart:bitPartSource==='llm'?bitPart:undefined})),previous:prev,summary:c.summary,judged:all.slice(0,offset).filter(s=>s.annotationStatus!=='pending').slice(-8).map(s=>s.speaker+'：'+String(s.text||'').slice(0,60)).join('\n'),batch,threshold:this.spkThr(),isolated:job.isolated,context:job.targetOnly||!this.features.direction?batch:nearbyContext(input,job.ids),mode:c.promptMode});
+const ctxWindow=job.isolated?{windowed:false,text:c.text}:annotationWindowContext(input,batch,c.text);
+const promptText=ModelPrompts.annotation({text:ctxWindow.text,windowed:ctxWindow.windowed,characters:annotationCharacters(b,c,all,prev,chapterIdx),previous:prev,summary:c.summary,judged:all.slice(0,offset).filter(s=>s.annotationStatus!=='pending').slice(-8).map(s=>s.speaker+'：'+String(s.text||'').slice(0,60)).join('\n'),batch,threshold:this.spkThr(),isolated:job.isolated,context:job.targetOnly||!this.features.direction?batch:nearbyContext(input,job.ids),mode:c.promptMode});
 let result;
 try{
   result=await this.llm(promptText,{task:'annotation',maxTokens:12000});
@@ -1234,12 +1216,12 @@ try{
   }
  }
  resolveDefaultVoice(id,narrator=false){
-  if(typeof id==='string'&&(id.startsWith('preset:')?PRESETS.includes(id.slice(7)):this.state.voices.some(v=>v.id===id&&v.sample)))return id;
-  return narrator?'preset:白桦':null;
+  if(typeof id==='string'&&(id.startsWith('preset:')?TtsAdapters.isPresetCompatible(id,this.state.settings):this.state.voices.some(v=>v.id===id&&v.sample)))return id;
+  return narrator?this.defaultVoicesForCurrentTts().narrator:null;
  }
  defaultLeadVoice(b,role){
   if(b.presetLeadVoices?.version!==1)return null;
-  const defaults=b.voiceDefaults||Settings.DEFAULT_VOICES;
+  const defaults=b.voiceDefaults||this.defaultVoicesForCurrentTts();
   if(role.name==='旁白')return this.resolveDefaultVoice(defaults.narrator,true);
   if(b.presetLeadVoices.maleLead===role.name)return this.resolveDefaultVoice(defaults.maleLead);
   if(b.presetLeadVoices.femaleLead===role.name)return this.resolveDefaultVoice(defaults.femaleLead);
@@ -1256,7 +1238,8 @@ try{
   const needed=b.characters.filter(r=>names.includes(r.name)&&!r.voice&&!r.candidate&&!r.suggestedVoice&&r.name!=='广告');
   const rest=[];
   for(const role of needed){const preferred=this.defaultLeadVoice(b,role),id=preferred&&this.voiceAvailable(b,role,preferred)?preferred:this.autoVoiceFor(bid,role.name);if(id){role.voice=id;role.reason=id===preferred?'使用本书默认音色':'复用累计出场不超过 3 章、最近 5 个已标注章节未出现的角色声线';}else rest.push(role);}
-  const library=()=>this.state.voices.filter(v=>v.enabled).map(v=>({id:v.id,name:v.name,description:v.description})).concat(this.state.settings.usePresets?PRESETS.map(name=>({id:'preset:'+name,name,description:presetDesc(name)})):[]);
+  const caps=this.ttsCapabilities();
+  const library=()=>this.state.voices.filter(v=>v.enabled&&caps.cloneMode!=='none').map(v=>({id:v.id,name:v.name,description:v.description})).concat((this.state.settings.usePresets||!caps.voiceDesign)&&caps.presets?this.ttsPresets().map(p=>({id:p.fullId,name:p.name,description:p.description})):[]);
   const pending=role=>this.state.books.includes(b)&&b.characters.includes(role)&&!role.voice&&!role.candidate&&!role.suggestedVoice;
   const available=(role,v,appearances)=>this.voiceAvailable(b,role,v.id,undefined,appearances)&&!voiceConflict(role.description,v.description);
   const appearances=this.characterAppearances(b),initialVoices=library();
@@ -1361,6 +1344,7 @@ try{
     if(!character.autoDesign)continue;
    }
    if(!character.candidate){
+    if(!this.ttsCapabilities().voiceDesign){continue;}
     await this.ensureDesignCandidate(b,character,{shouldPause:stopped,priority:this.taskPriority(t)});
     // A manual binding or cancellation during the request takes precedence.
     if(character.voice||!b.characters.includes(character)||!character.candidate)continue;
@@ -1457,7 +1441,7 @@ try{
    if(!audible.length){c.audio=null;c.audioStale=false;c.duration=0;delete c.audioTimeline;delete c.producedAt;c.status='skipped';t.status='done';t.phase='全部跳过';t.skipped=c.segments.length;t.done=0;t.message='本章 '+c.segments.length+' 段全部跳过，未生成音频。可检查原文并取消跳过后重新制作';}
    else{
     t.phase='合并章节';await this.persist();const version=JSON.stringify(c.segments);
-    const result=await this.io.mergeAudio(audible.map(s=>s.audio),segmentPausesFor(audible.map(s=>s.text)));
+    const result=await this.io.mergeAudio(audible.map(s=>s.audio),segmentPausesFor(audible.map(s=>s.text)),{master:true});
     if(!this.state.tasks.includes(t)||t.status==='cancelled')return;
     if(t.pauseRequested){t.status='paused';await this.persist();return;}
     if(JSON.stringify(c.segments)!==version){c.status='waiting';t.status=this.canContinueAutomatically(c)?'queued':'waiting';if(t.status==='queued')t.nextRetryAt=Date.now()+1000;t.phase=t.status==='queued'?'修改后自动继续':'制作待继续';t.message=t.status==='queued'?'合并期间有片段修改，稍后自动继续':'合并期间有片段修改，请继续制作';}
@@ -1502,7 +1486,7 @@ try{
  async bind(bid,name,voice,resume=true,locked=false){
   if(!locked){await this.withBookLock(bid,()=>this.bind(bid,name,voice,false,true));if(resume)await this.resumeWaiting(bid);return;}
   this.invalidateReferences();
-  if(!voice.startsWith('preset:')&&!this.state.voices.some(v=>v.id===voice))throw Error('音色不存在');if(voice.startsWith('preset:')&&!PRESETS.includes(voice.slice(7)))throw Error('预设音色不存在');
+  if(!voice.startsWith('preset:')&&!this.state.voices.some(v=>v.id===voice))throw Error('音色不存在');if(voice.startsWith('preset:')&&!TtsAdapters.resolveAnyPreset(voice))throw Error('预设音色不存在');
   const ch=this.book(bid).characters.find(r=>r.name===name);if(!ch)throw Error('角色不存在');
   ch.voice=voice;ch.candidate=null;delete ch.suggestedVoice;for(const t of this.state.tasks)if(t.bookId===bid)this.wakeChapter(t);await this.persist();if(resume)await this.resumeWaiting(bid);
  }
@@ -1550,53 +1534,5 @@ try{
  computeSegmentTimestamps(segments,totalDurationSec,timeline,audio){return computeSegmentTimestamps(segments,totalDurationSec,timeline,audio);}
 }
 
-function timelineMatches(segments,timeline,audio){
- const audible=(segments||[]).filter(s=>!s.skip&&!s.isAd&&s.audio!=='skip');
- if(!timeline||timeline.version!==1||!timeline.audio||audio&&timeline.audio!==audio||!Array.isArray(timeline.parts)||timeline.parts.length!==audible.length||!audible.length)return false;
- let end=0;return timeline.parts.every((p,i)=>{const valid=p.id===audible[i].id&&p.audio===audible[i].audio&&Number.isFinite(p.startMs)&&Number.isFinite(p.endMs)&&p.startMs>=end&&p.endMs>p.startMs;end=p.endMs;return valid;});
-}
-function makeAudioTimeline(segments,result){
- if(!result?.id||!Array.isArray(result.parts)||!(result.duration>0))return null;
- const audible=(segments||[]).filter(s=>!s.skip&&!s.isAd&&s.audio!=='skip');
- const timeline={version:1,audio:result.id,parts:result.parts.map((p,i)=>({...p,id:audible[i]?.id}))};
- return timelineMatches(segments,timeline,result.id)&&Math.abs(timeline.parts.at(-1).endMs-result.duration*1000)<1?timeline:null;
-}
-function computeSegmentTimestamps(segments, totalDurationSec,timeline,audio){
-  if(!segments||!segments.length)return [];
-  if(timelineMatches(segments,timeline,audio)){
-   let at=0,end=0;return segments.map(s=>{if(s.skip||s.isAd||s.audio==='skip')return {...s,startMs:end,endMs:end,isSkip:true};const p=timeline.parts[at++];end=p.endMs;return {...s,startMs:p.startMs,endMs:p.endMs,isSkip:false};});
-  }
-  const audible=segments.filter(s=>!s.skip&&!s.isAd&&s.audio!=='skip');
-  const durSec=Number(totalDurationSec)||0;
-  if(!audible.length||durSec<=0){
-    return segments.map((s,i)=>({
-      ...s,
-      startMs:i*2500,
-      endMs:(i+1)*2500,
-      isSkip:!!(s.skip||s.isAd||s.audio==='skip')
-    }));
-  }
-  const totalMs=durSec*1000;
-  let totalWeight=0;
-  const weights=audible.map(s=>{
-    const p=pauseAfter(s.text)||300;
-    const w=s.durMs>0?s.durMs:Math.max(1,(s.text||'').length*220+p);
-    totalWeight+=w;
-    return w;
-  });
-  let curMs=0,aIdx=0;
-  return segments.map(s=>{
-    if(s.skip||s.isAd||s.audio==='skip'){
-      return {...s,startMs:Math.round(curMs),endMs:Math.round(curMs),isSkip:true};
-    }
-    const w=weights[aIdx++];
-    const segDur=(w/totalWeight)*totalMs;
-    const startMs=Math.round(curMs);
-    curMs+=segDur;
-    const endMs=Math.round(curMs);
-    return {...s,startMs,endMs,isSkip:false};
-  });
-}
-
-return {Settings,parseRetryCount,taskRetryMessage,VOICE_REUSE_MAX_CHAPTERS,VOICE_REUSE_RECENT_CHAPTERS,FEATURES,PROMPT_VERSION,DIRECTION_VERSION,FAST_SPEECH_PROMPT,directionIssue,ModelPrompts,isNetworkRetryable,nextRetryDelay,NET_RETRY_BASE_MS,NET_RETRY_MAX_MS,NET_RETRY_LIMIT,isContentRejected,segmentAudioIds,normalizeBookMetadata,GENERATION_VERSION,PAUSE_POLICY,SEGMENT_PACING_VERSION,SEGMENT_BREATH_MS,segmentPauseAfter,segmentPausesFor,QualityError,buildSpeechDirection,boundedSpeechParts,voiceConflict,voiceDemographics,voiceMatchesTarget,cleanVoiceDescription,shortVoiceName,Engine,DEFAULTS,PRESETS,COVER_STYLES,ApiError,LlmOutputError,speechParts,pauseAfter,pausesFor,expectedSpeechSec,isAudioTooLong,isPunctOnly,punctSilenceMs,styleTagOf,tagTextOf,units,splitBook,splitChapters,safeTitleRegex,CHAPTER_RULES,SPLIT_PROBE_PROMPT,parseJson,makeState,normalize,chapterWarnings,computeSegmentTimestamps,genderOf,cnAgeNum,featSim,presetDesc,isBitPart,splitEnsemble,bitPartVoiceDesc};
+return {Settings,TtsAdapters,parseRetryCount,taskRetryMessage,VOICE_REUSE_MAX_CHAPTERS,VOICE_REUSE_RECENT_CHAPTERS,FEATURES,PROMPT_VERSION,DIRECTION_VERSION,FAST_SPEECH_PROMPT,ANNOTATION_FULL_CONTEXT_LIMIT,annotationWindowContext,annotationCharacters,directionIssue,ModelPrompts,isNetworkRetryable,nextRetryDelay,NET_RETRY_BASE_MS,NET_RETRY_MAX_MS,NET_RETRY_LIMIT,isContentRejected,segmentAudioIds,normalizeBookMetadata,GENERATION_VERSION,PAUSE_POLICY,SEGMENT_PACING_VERSION,SEGMENT_BREATH_MS,segmentPauseAfter,segmentPausesFor,QualityError,buildSpeechDirection,boundedSpeechParts,voiceConflict,voiceDemographics,voiceMatchesTarget,cleanVoiceDescription,shortVoiceName,Engine,DEFAULTS,PRESETS,COVER_STYLES,ApiError,LlmOutputError,speechParts,pauseAfter,pausesFor,expectedSpeechSec,isAudioTooLong,isPunctOnly,punctSilenceMs,styleTagOf,tagTextOf,units,splitBook,splitChapters,safeTitleRegex,CHAPTER_RULES,SPLIT_PROBE_PROMPT,parseJson,makeState,normalize,chapterWarnings,computeSegmentTimestamps,genderOf,cnAgeNum,featSim,presetDesc,isBitPart,splitEnsemble,bitPartVoiceDesc};
 });

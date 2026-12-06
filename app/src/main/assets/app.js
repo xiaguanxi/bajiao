@@ -1,6 +1,6 @@
 (()=>{'use strict';
-let engine,configured={},page='shelf',bookId=null,shelfMulti=false,shelfSelected=[],deleteConfirmShelf=null,chapterId=null,voiceId=null,roleName=null,selected=[],multi=false,voiceTab='mine',taskTab='active',candidate=null,imports=[],editSegment=null,pendingSeg=null,history=[],playingId=null,playingBookId=null,playingChapterId=null,designDirty=false,chapterPage=0,episodeModalOpen=false,playerCatalogOpen=false,deleteConfirmBookId=null,batchModalBookId=null,openDropdown=null,dropdownSel={},speedModalOpen=false,bookInfoOpen=false,sleepModalOpen=false,sleepCustomOpen=false,sleepRemainingMs=0,storageStats=null,miniPlayingState=null,lastSeekTime=0,lastSeekPos=0,lastActiveStart='',listenUserHoldUntil=0,listenProgScrollUntil=0,importDraft=null,unmadeChoiceChapterId=null,streamState=null;
-let uxDialog=null,recoveryError=null,editorReturn=null,confirmationResult=null,designJob=null,preview=null,storageLoadPending=false,storageError='',lastReadingSave=0,pendingCoverColor=null;
+let engine,configured={},page='shelf',bookId=null,shelfMulti=false,shelfSelected=[],deleteConfirmShelf=null,chapterId=null,voiceId=null,roleName=null,selected=[],multi=false,voiceTab='mine',taskTab='active',candidate=null,imports=[],editSegment=null,pendingSeg=null,history=[],playingId=null,playingBookId=null,playingChapterId=null,designDirty=false,chapterPage=0,episodeModalOpen=false,playerCatalogOpen=false,deleteConfirmBookId=null,batchModalBookId=null,openDropdown=null,dropdownSel={},speedModalOpen=false,bookInfoOpen=false,sleepModalOpen=false,sleepCustomOpen=false,sleepRemainingMs=0,storageStats=null,miniPlayingState=null,lastSeekTime=0,lastSeekPos=0,lastActiveStart='',listenUserHoldUntil=0,listenProgScrollUntil=0,importDraft=null,unmadeChoiceChapterId=null,streamState=null,pendingPlay=null,playbackTransitioning=0;
+let uxDialog=null,recoveryError=null,editorReturn=null,confirmationResult=null,designJob=null,preview=null,storageLoadPending=false,storageError='',lastReadingSave=0,pendingCoverColor=null,roleScope='book',roleFilter='all',roleSearch='',expandedRole=null;
 
 // All configuration surfaces edit isolated, explicit-save drafts.
 const productionPages=Object.keys(BajiaoSettings.PAGE_KEYS);
@@ -20,12 +20,13 @@ function initializeSettings(){
  openHelpLink:link=>device.call('openHelpLink',{link}),
  listModels:(settings,credential)=>device.call('listModels',{provider:'llm',settings,credential}),
  test:async(p,settings,credential)=>{
-  const testEngine=new Bajiao.Engine({saveState:async()=>{},saveAudio:(base64,format)=>device.call('saveAudio',{base64,format}),request:(provider,body,requestSettings)=>device.call('testModelConfiguration',{provider,body,settings:requestSettings,credential})});
+  const testEngine=new Bajiao.Engine({saveState:async()=>{},saveAudio:(base64,format)=>device.call('saveAudio',{base64,format}),saveRawAudio:(base64,format)=>device.call('saveRawAudio',{base64,format}),request:(provider,body,requestSettings,transport)=>device.call('testModelConfiguration',transport?{provider,body,settings:requestSettings,credential,transport}:{provider,body,settings:requestSettings,credential})});
   testEngine.state.settings=BajiaoSettings.normalize({...settings,llmRetries:0,ttsRetries:0});
   if(p==='llm'){const result=await testEngine.llm('只输出 JSON：{"ok":true}');if(result.ok!==true)throw Error('模型测试返回格式不符合预期');return {};}
-  const file=await testEngine.synthesize('连接成功，现在可以开始制作有声书。','preset:白桦');return {audioId:file.id};
+  const adapter=testEngine.ttsAdapter();
+  const file=await testEngine.synthesize('连接成功，现在可以开始制作有声书。',adapter.testVoiceId());return {audioId:file.id};
  },
- previewAudio:id=>startPreview(id,'MiMo 测试试听'),previewVoice:async id=>{if(id.startsWith('preset:'))return runAudition('preset:'+id.slice(7),()=>engine.presetPreview(id.slice(7)),'MiMo · '+id.slice(7));const v=engine.state.voices.find(v=>v.id===id);if(v?.sample)return startPreview(v.sample,'试听 · '+v.name);}
+ previewAudio:id=>startPreview(id,(engine?.ttsAdapter?.().name||'语音引擎')+' 测试试听'),previewVoice:async id=>{if(id.startsWith('preset:')){const label=(engine?.ttsAdapter?.().name||'预设')+' · '+BajiaoTtsAdapters.presetDisplayName(id);return runAudition('preset:'+id,()=>engine.presetPreview(id),label);}const v=engine.state.voices.find(v=>v.id===id);if(v?.sample)return startPreview(v.sample,'试听 · '+v.name);}
  });}
 function defaultVoiceReferences(ids){const keys={narrator:'旁白',maleLead:'男主',femaleLead:'女主'},refs=[];for(const [key,id] of Object.entries(engine.state.settings.defaultVoices))if(ids.includes(id))refs.push('新书默认'+keys[key]);for(const b of engine.state.books)for(const [key,id] of Object.entries(b.voiceDefaults||{}))if(ids.includes(id))refs.push('《'+b.name+'》默认'+keys[key]);return refs.length?'<p>默认方案引用：'+refs.map(E).join('；')+'。删除后这些默认项将标记为待修复。</p>':'';}
 function productionDialog(title,body,options,presentation={}){
@@ -254,7 +255,9 @@ function restoreEditorPosition(){if(!editorReturn)return;readingPlaybackEntry++;
 async function refreshStorage(showToast=false){if(storageLoadPending)return;storageLoadPending=true;storageError='';try{storageStats=await device.call('audioStats');if(showToast)toast('已刷新存储统计');}catch(e){storageError=cleanErr(e);}finally{storageLoadPending=false;if(page==='storage')render();}}
 const voiceFilterFields={voiceGender:{label:'性别',options:[['all','全部性别'],['f','女性'],['m','男性'],['unknown','未注明']]},voiceAge:{label:'年龄',options:[['all','全部年龄'],['child','儿童'],['young','少年 / 青年'],['middle','中年'],['old','老年'],['unknown','未注明']]}};
 function voiceFilters(){return `<div class="vc-filter-row voice-library-filters" aria-label="筛选音色">${Object.entries(voiceFilterFields).map(([id,{label,options}])=>{const current=id==='voiceGender'?voiceGender:voiceAge;return `<div class="vc-field voice-library-filter"><span class="vc-field-label">${label}</span><button type="button" id="${id}" class="vc-dropdown" aria-label="${label}" aria-haspopup="dialog" aria-expanded="${openDropdown===id}" data-act="dropdown:${id}"><span>${E(options.find(([value])=>value===current)[1])}</span>${I('chevron-down')}</button></div>`;}).join('')}</div>`;}
-function filteredVoices(includePresets=false){const bound=page==='choose'?book().characters.find(r=>r.name===roleName)?.voice:null;const voices=includePresets?engine.state.voices.concat(Bajiao.PRESETS.map(name=>({id:'preset:'+name,name,description:Bajiao.presetDesc(name),source:'preset'}))):engine.state.voices;return voices.filter(v=>{const {gender,age}=Bajiao.voiceDemographics(v);return (!voiceSearch||(v.name+' '+(v.description||'')+' '+v.id).toLowerCase().includes(voiceSearch.toLowerCase()))&&(voiceGender==='all'||voiceGender===gender)&&(voiceAge==='all'||voiceAge===age)&&(voiceSource==='all'||voiceSource===v.source);}).sort((a,b)=>(b.id===bound)-(a.id===bound)||(b.lastUsedAt||0)-(a.lastUsedAt||0));}
+function currentTtsName(){return engine?.ttsAdapter?.().name||'MiMo';}
+function currentTtsPresets(){return engine?.ttsPresets?engine.ttsPresets():Bajiao.PRESETS.map(name=>({id:name,fullId:'preset:'+name,name,description:Bajiao.presetDesc(name)}));}
+function filteredVoices(includePresets=false){const bound=page==='choose'?book().characters.find(r=>r.name===roleName)?.voice:null;const voices=includePresets?engine.state.voices.concat(currentTtsPresets().map(p=>({id:p.fullId,name:p.name,description:p.description,source:'preset'}))):engine.state.voices;return voices.filter(v=>{const {gender,age}=Bajiao.voiceDemographics(v);return (!voiceSearch||(v.name+' '+(v.description||'')+' '+v.id).toLowerCase().includes(voiceSearch.toLowerCase()))&&(voiceGender==='all'||voiceGender===gender)&&(voiceAge==='all'||voiceAge===age)&&(voiceSource==='all'||voiceSource===v.source);}).sort((a,b)=>(b.id===bound)-(a.id===bound)||(b.lastUsedAt||0)-(a.lastUsedAt||0));}
 const emptyVoiceResults=()=>'<div class="empty"><p>没有符合条件的音色</p>'+B('清空筛选','clearvoicefilters',true)+'</div>';
 let voiceEditor=null,voiceLeaveNext=null;
 function voiceDraft(){const v=voice();if(!voiceEditor||voiceEditor.id!==v.id)voiceEditor={id:v.id,name:v.name,description:v.description||'',enabled:!!v.enabled,text:'山里的风停了，故事才刚刚开始。',trialOpen:false,infoOpen:false,status:'',error:'',working:false,candidate:null,candidateDescription:'',trial:null};return voiceEditor;}
@@ -279,7 +282,7 @@ function vedAudio(label,note,action,disabled){
 function voiceEditorHtml(){
  captureVoiceDraft();const v=voice(),d=voiceDraft(),stale=d.candidate&&Bajiao.cleanVoiceDescription(d.description.trim())!==d.candidateDescription,trial=d.trial&&d.trial.text===d.text?d.trial:null;
  return top('编辑音色')+
- '<section class="ved-intro"><small>当前音色</small><div class="ved-name-row"><h1>'+E(v.name)+'</h1><button class="vc-btn secondary" data-act="vedsample" '+(d.working?'disabled':'')+' aria-label="试听当前音色">'+I('play')+' 试听</button></div><small class="ved-demo">试听当前参考样本；生成试音或重新设计会调用 MiMo。</small></section>'+
+ '<section class="ved-intro"><small>当前音色</small><div class="ved-name-row"><h1>'+E(v.name)+'</h1><button class="vc-btn secondary" data-act="vedsample" '+(d.working?'disabled':'')+' aria-label="试听当前音色">'+I('play')+' 试听</button></div><small class="ved-demo">试听当前参考样本；生成试音或重新设计会调用当前语音引擎（'+E(currentTtsName())+'）。</small></section>'+
  '<section class="ved-edit"><label class="ved-match"><span><strong>自动推荐给角色</strong><small>根据声音描述推荐；关闭后仍可手动选择。</small></span><input type="checkbox" id="venabled" '+(d.enabled?'checked':'')+' '+(d.working?'disabled':'')+'></label><h3>编辑与重新设计</h3><fieldset class="ved-fields" '+(d.working?'disabled':'')+'>'+field('音色名称','vname',d.name)+area('声音描述','vdescription',d.description)+
  '<p class="ved-help">描述想要的性别、年龄感、音质和口音，再生成新的声线方案。</p><button class="vc-btn secondary full" data-act="vedredesign">'+I('refresh-cw')+' '+(d.candidate?'重新生成方案':'根据描述重新设计')+'</button>'+
  (d.candidate?'<section class="ved-candidate od-stack" aria-label="新音色方案"><h3>新方案 · 尚未保存</h3>'+(stale?'<p class="ved-error">描述已变化，请重新生成。</p>':'')+vedAudio('原音色','','vedcompareold',d.working)+vedAudio('新音色','','vedcomparenew',d.working)+'</section>':'')+
@@ -296,15 +299,16 @@ document.addEventListener('change',()=>{if(page==='voicedetail')captureVoiceDraf
 document.addEventListener('toggle',event=>{if(page==='voicedetail'&&['ved-trial','ved-info'].includes(event.target.id))captureVoiceDraft();},true);
 function voiceRowCopy(v,preset=false){
  const description=String(v.description||'').trim(),source=v.source==='import'?'导入音频':'AI 设计';
- return `<span class="od-fill voice-library-copy"><span>${E(v.name)}</span>${preset?`<small>${E(Bajiao.presetDesc(v.name))}</small>`:`<small title="${E(description)}">${E(source)}${description?' · '+E(description):''}</small>`}</span>`;
+ const presetInfo=description||Bajiao.presetDesc(v.id||v.name,engine?.state?.settings);
+ return `<span class="od-fill voice-library-copy"><span>${E(v.name)}</span>${preset?`<small>${E(presetInfo)}</small>`:`<small title="${E(description)}">${E(source)}${description?' · '+E(description):''}</small>`}</span>`;
 }
 function compactVoiceRow(v,preset=false){
- return `<div class="vc-preset-row" ${preset?'':`data-act="voice:${E(v.id)}" role="button" tabindex="0" aria-label="编辑音色：${E(v.name)}"`}><div class="vc-preset-title">${I('volume-2')}${voiceRowCopy(v,preset)}</div><button class="vc-preset-btn" data-act="${preset?'preset:'+E(v.name):'trialvoice:'+E(v.id)}" aria-label="试听音色：${E(v.name)}">${I('play')} 试听</button></div>`;
+ return `<div class="vc-preset-row" ${preset?'':`data-act="voice:${E(v.id)}" role="button" tabindex="0" aria-label="编辑音色：${E(v.name)}"`}><div class="vc-preset-title">${I('volume-2')}${voiceRowCopy(v,preset)}</div><button class="vc-preset-btn" data-act="${preset?'preset:'+E(v.id):'trialvoice:'+E(v.id)}" aria-label="试听音色：${E(v.name)}">${I('play')} 试听</button></div>`;
 }
 function voiceCards(choosing=false){
- const voices=filteredVoices(choosing),bound=choosing?book().characters.find(r=>r.name===roleName)?.voice:null;
+ const voices=filteredVoices(choosing),bound=choosing?book().characters.find(r=>r.name===roleName)?.voice:null,ttsName=currentTtsName();
  if(!choosing)return voices.length?voices.map(v=>compactVoiceRow(v)).join(''):engine.state.voices.length?emptyVoiceResults():'<div class="empty"><p>还没有自己的音色，点击“新增音色”导入参考音频或设计新音色。</p></div>';
- return voices.length?voices.map(v=>{const preset=v.source==='preset';return `<section class="vc-panel vc-voice-card ${choosing?'':'vc-card-clickable'}" ${choosing?'':'data-act="voice:'+v.id+'" aria-label="管理音色'+E(v.name)+'"'}><div class="vc-row"><div class="vc-avatar">${I(preset?'volume-2':v.source==='import'?'mic':'sparkles')}</div><div class="vc-grow"><h3 class="voice-name">${E(v.name)}</h3><small>${v.id===bound?'当前绑定 · ':''}${preset?'MiMo 预设':(v.source==='import'?'导入':'设计')+' · '+E((v.format||'wav').toUpperCase())+' · #'+E(v.id.slice(-6))}</small></div>${B('试听',preset?'preset:'+v.name:'play:'+v.sample,true)}</div><p class="vc-sub">${E(v.description)}</p><div class="vc-row">${choosing?B(v.id===bound?'已选用':'选用','bind:'+v.id,true,v.id===bound):L('管理音色','voice:'+v.id)}${!choosing?L('删除','deletevoice:'+v.id):''}</div></section>`;}).join(''):(choosing?'<div class="empty"><p>没有符合条件的音色</p>'+B('清空筛选','clearvoicefilters',true)+'</div>':'<div class="empty"><p>还没有自己的音色，可导入音频或设计新音色。</p></div>');
+ return voices.length?voices.map(v=>{const preset=v.source==='preset';return `<section class="vc-panel vc-voice-card ${choosing?'':'vc-card-clickable'}" ${choosing?'':'data-act="voice:'+v.id+'" aria-label="管理音色'+E(v.name)+'"'}><div class="vc-row"><div class="vc-avatar">${I(preset?'volume-2':v.source==='import'?'mic':'sparkles')}</div><div class="vc-grow"><h3 class="voice-name">${E(v.name)}</h3><small>${v.id===bound?'当前绑定 · ':''}${preset?E(ttsName)+' 预设':(v.source==='import'?'导入':'设计')+' · '+E((v.format||'wav').toUpperCase())+' · #'+E(v.id.slice(-6))}</small></div>${B('试听',preset?'preset:'+v.id:'play:'+v.sample,true)}</div><p class="vc-sub">${E(v.description)}</p><div class="vc-row">${choosing?B(v.id===bound?'已选用':'选用','bind:'+v.id,true,v.id===bound):L('管理音色','voice:'+v.id)}${!choosing?L('删除','deletevoice:'+v.id):''}</div></section>`;}).join(''):(choosing?'<div class="empty"><p>没有符合条件的音色</p>'+B('清空筛选','clearvoicefilters',true)+'</div>':'<div class="empty"><p>还没有自己的音色，可导入音频或设计新音色。</p></div>');
 }
 let voiceBatch=false,voiceBatchIds=[];
 function voiceLibraryHtml(state){
@@ -325,9 +329,9 @@ function voiceLibraryHtml(state){
  }).join(''):emptyVoiceResults();
  return h+`</div><footer class="voice-batch-footer"><p role="status" aria-live="polite">已选 <strong>${voiceBatchIds.length}</strong> 项</p><button type="button" class="voice-batch-delete" data-act="voicebatchdelete" ${!voiceBatchIds.length?'disabled':''}>${I('trash-2')}<span>删除所选${voiceBatchIds.length?'（'+voiceBatchIds.length+'）':''}</span></button></footer></section>`;
 }
-const voiceLabel=id=>id?.startsWith('preset:')?id.slice(7):(engine.state.voices.find(v=>v.id===id)?.name||'该音色');
+const voiceLabel=id=>id?.startsWith('preset:')?BajiaoTtsAdapters.presetDisplayName(id):(engine.state.voices.find(v=>v.id===id)?.name||'该音色');
 const voiceTabBtn=(label,act,active,marked=false)=>`<button class="${active?'active':''}" aria-pressed="${active}" data-act="${act}">${E(label)}${marked?'<span class="voice-tab-mark" aria-hidden="true"></span>':''}</button>`;
-function voiceTabs(action,mine,count,mineMarked=false,presetMarked=false){return '<div class="vc-tabs vc-voice-tabs" data-selected="'+(mine?'mine':'preset')+'"><span class="vc-tab-indicator" aria-hidden="true"></span>'+voiceTabBtn('我的音色 · '+count,action+':mine',mine,mineMarked)+voiceTabBtn('MiMo 预设',action+':preset',!mine,presetMarked)+'</div>';}
+function voiceTabs(action,mine,count,mineMarked=false,presetMarked=false){return '<div class="vc-tabs vc-voice-tabs" data-selected="'+(mine?'mine':'preset')+'"><span class="vc-tab-indicator" aria-hidden="true"></span>'+voiceTabBtn('我的音色 · '+count,action+':mine',mine,mineMarked)+voiceTabBtn(currentTtsName()+' 预设',action+':preset',!mine,presetMarked)+'</div>';}
 const previousVoiceTabs=new Map();
 function animateVoiceTabs(){
  const tabs=$('.vc-voice-tabs');if(!tabs)return;
@@ -336,11 +340,12 @@ function animateVoiceTabs(){
  const indicator=tabs.querySelector('.vc-tab-indicator'),position=value=>value==='mine'?'translateX(0)':'translateX(calc(100% + 4px))';
  if(indicator.animate)indicator.animate([{transform:position(previous)},{transform:position(selected)}],{duration:240,easing:'cubic-bezier(.2,.8,.2,1)'});
 }
-function voiceAuditionAction(id){return id.startsWith('preset:')?'preset:'+E(id.slice(7)):'trialvoice:'+E(id);}
+function voiceAuditionAction(id){return id.startsWith('preset:')?'preset:'+E(id):'trialvoice:'+E(id);}
 function chooseVoiceRow(id,name,selected){
  const trial=voiceAuditionAction(id);
- const v=id.startsWith('preset:')?{name}:engine.state.voices.find(v=>v.id===id)||{name};
- return `<div class="vc-preset-row voice-choose-row" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${selected?'正在使用音色：':'改用音色：'}${E(name)}" data-act="choosevoice:${E(id)}"><div class="vc-preset-title">${I(selected?'circle-check':'volume-2')}${voiceRowCopy(v,id.startsWith('preset:'))}${selected?'<span class="voice-choose-tag">使用中</span>':''}</div><button class="vc-preset-btn" data-act="${trial}" aria-label="试听音色：${E(name)}">${I('play')} 试听</button></div>`;
+ const presetObj=id.startsWith('preset:')?BajiaoTtsAdapters.resolveAnyPreset(id):null;
+ const v=id.startsWith('preset:')?{id,name:presetObj?.name||name,description:presetObj?.description||''}:engine.state.voices.find(v=>v.id===id)||{name};
+ return `<div class="vc-preset-row voice-choose-row" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${selected?'正在使用音色：':'改用音色：'}${E(v.name)}" data-act="choosevoice:${E(id)}"><div class="vc-preset-title">${I(selected?'circle-check':'volume-2')}${voiceRowCopy(v,id.startsWith('preset:'))}${selected?'<span class="voice-choose-tag">使用中</span>':''}</div><button class="vc-preset-btn" data-act="${trial}" aria-label="试听音色：${E(v.name)}">${I('play')} 试听</button></div>`;
 }
 function chooseVoiceHtml(state){
  const role=book().characters.find(r=>r.name===roleName),bound=role?.voice||null;
@@ -348,7 +353,7 @@ function chooseVoiceHtml(state){
  const mine=chooseTab==='mine',ids=state.voices.map(v=>v.id);
  const inMine=!!bound&&!bound.startsWith('preset:');
  const tabs=voiceTabs('choosetab',mine,ids.length,inMine,!!bound&&!inMine);
- const rows=mine?(ids.length?ids.map(id=>chooseVoiceRow(id,state.voices.find(v=>v.id===id).name,sel===id)).join(''):'<div class="empty"><p>还没有自己的音色。</p><small>可先在音色库导入音频或设计新音色。</small></div>'):Bajiao.PRESETS.map(name=>chooseVoiceRow('preset:'+name,name,sel==='preset:'+name)).join('');
+ const rows=mine?(ids.length?ids.map(id=>chooseVoiceRow(id,state.voices.find(v=>v.id===id).name,sel===id)).join(''):'<div class="empty"><p>还没有自己的音色。</p><small>可先在音色库导入音频或设计新音色。</small></div>'):currentTtsPresets().map(p=>chooseVoiceRow(p.fullId,p.name,sel===p.fullId)).join('');
  return top('为'+roleName+'选音色')+tabs+'<div class="voice-choose-list">'+rows+'</div><p class="voice-choose-note">点击任意音色即可改用。已有音频保留，后续合成使用新音色。</p>';
 }
 function enhancePage(h,state){
@@ -388,7 +393,7 @@ function enhanceRendered(){
  if(page==='design'&&designJob&&designJob.bookId===bookId&&designJob.roleName===roleName){if(!candidate){const desc=$('#designDescription'),text=$('#designText');if(desc&&!desc.value)desc.value=designJob.description;if(text&&!text.value)text.value=designJob.text;}const button=$('[data-act="designsample"]');if(button)button.disabled=!!designJob.running;}
  updateSleep(miniPlayingState||{});if(speedModalOpen)syncSpeedUI(engine.state.settings.playbackSpeed||1);updatePreview(miniPlayingState||{});animateVoiceTabs();
 }
-async function startPreview(id,title){auditionIntent++;playbackPrompts?.cancel();waitingForNextChapterId=null;if(preview?.id===id){miniPlayingState=await device.call('playbackState');if(miniPlayingState.id===id){await device.call('playback',{op:miniPlayingState.playing?'pause':'resume'});miniPlayingState=await device.call('playbackState');updatePreview(miniPlayingState);return;}}const previous=[preview,playingId,playingBookId,playingChapterId,streamState];streamState=null;preview={id,title};playingId=id;playingBookId=null;playingChapterId=null;try{await device.call('play',{id,title,bookTitle:'样本试听',hasPrev:false,hasNext:false});}catch(error){[preview,playingId,playingBookId,playingChapterId,streamState]=previous;render();throw error;}miniPlayingState=await device.call('playbackState');render();}
+async function startPreview(id,title){pendingPlay=null;auditionIntent++;playbackPrompts?.cancel();waitingForNextChapterId=null;if(preview?.id===id){miniPlayingState=await device.call('playbackState');if(miniPlayingState.id===id){await device.call('playback',{op:miniPlayingState.playing?'pause':'resume'});miniPlayingState=await device.call('playbackState');updatePreview(miniPlayingState);return;}}const previous=[preview,playingId,playingBookId,playingChapterId,streamState];streamState=null;preview={id,title};playingId=id;playingBookId=null;playingChapterId=null;try{await device.call('play',{id,title,bookTitle:'样本试听',hasPrev:false,hasNext:false});}catch(error){[preview,playingId,playingBookId,playingChapterId,streamState]=previous;render();throw error;}miniPlayingState=await device.call('playbackState');render();}
 const auditionJobs=new Map(),auditionFiles=new Map(),auditionButtonOriginals=new WeakMap();
 let auditionIntent=0;
 async function runAudition(action,produce,title){
@@ -428,6 +433,7 @@ function updatePreview(p){
   // Sentence controls retain their description and row layout.
   const heading=button.querySelector('.od-field strong');
   if(heading){heading.textContent=label+'试听';const old=button.firstElementChild;if(old)old.outerHTML=icon;}
+  else if(button.classList.contains('vc-role-play-btn'))button.innerHTML=icon;
   else button.innerHTML=icon+' '+label;
   button.setAttribute('aria-label',(loading?'正在合成试听':label+'试听')+' · '+(original.label||original.html.replace(/<[^>]*>/g,'').trim()));
  });
@@ -454,7 +460,7 @@ function syncSpeedUI(speed,previewOnly=false){
  document.querySelectorAll('.vc-speed-ticks [data-act]').forEach(el=>{const active=Math.abs(Number(el.dataset.act.split(':')[1])-value)<.01;el.classList.toggle('active',active);el.setAttribute('aria-pressed',String(active));});
 }
 
-function startDesignJob(){if(designJob?.running)return;const description=value('designDescription').trim(),text=value('designText');if(!description){toast('请填写完整声音描述');return;}const job={token:Date.now()+Math.random(),bookId,roleName,description,text,running:true,status:'正在请求 MiMo 生成试听样本'};designJob=job;render();engine.design(description,text).then(async result=>{if(designJob!==job||job.cancelled)return;job.running=false;job.status='样本已完成，等待确认';job.result=result;if(job.roleName){const b=engine.state.books.find(b=>b.id===job.bookId),r=b?.characters.find(r=>r.name===job.roleName);if(r){r.candidate=result;await engine.persist();}}if(page==='design'&&bookId===job.bookId&&roleName===job.roleName){candidate=result;designDirty=value('designDescription').trim()!==job.description||value('designText')!==job.text;}render();}).catch(e=>{if(designJob!==job||job.cancelled)return;job.running=false;job.status='设计失败，可保留草稿重试';job.error=cleanErr(e);render();});}
+function startDesignJob(){if(designJob?.running)return;const description=value('designDescription').trim(),text=value('designText');if(!description){toast('请填写完整声音描述');return;}const job={token:Date.now()+Math.random(),bookId,roleName,description,text,running:true,status:'正在请求 '+currentTtsName()+' 生成试听样本'};designJob=job;render();engine.design(description,text).then(async result=>{if(designJob!==job||job.cancelled)return;job.running=false;job.status='样本已完成，等待确认';job.result=result;if(job.roleName){const b=engine.state.books.find(b=>b.id===job.bookId),r=b?.characters.find(r=>r.name===job.roleName);if(r){r.candidate=result;await engine.persist();}}if(page==='design'&&bookId===job.bookId&&roleName===job.roleName){candidate=result;designDirty=value('designDescription').trim()!==job.description||value('designText')!==job.text;}render();}).catch(e=>{if(designJob!==job||job.cancelled)return;job.running=false;job.status='设计失败，可保留草稿重试';job.error=cleanErr(e);render();});}
 const dangerousActions=new Set(['deletevoice','clearchapters','resetchapters','cleargc','compactaudio','clearalllistened','clearexpired','keeponlycurrent','clearallaudio','clearbooklistened','clearbookaudio','archivebook','cancel','clearfinished','remake']);
 async function confirmDestructive(a,x,el,e){
  if(a==='keeponlycurrent'&&!playingBookId){toast('当前没有正在收听的书籍，请先打开并播放一本书');return;}
@@ -528,6 +534,7 @@ document.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)&&e.targ
 document.addEventListener('input',e=>{
  const id=e.target.id;
  if(id==='voiceSearch'){voiceSearch=e.target.value;clearTimeout(handleUXAction.searchTimer);handleUXAction.searchTimer=setTimeout(()=>render(),300);}
+ if(id==='roleSearch'){roleSearch=e.target.value;clearTimeout(handleUXAction.roleSearchTimer);handleUXAction.roleSearchTimer=setTimeout(()=>render(),160);}
  if(id==='biName'){document.querySelectorAll('#bookInfoDialog .vc-cover-mini b').forEach(el=>el.textContent=e.target.value||'书名');}
  if(id==='biAuthor'){document.querySelectorAll('#bookInfoDialog .vc-cover-mini small').forEach(el=>el.textContent=e.target.value||'有声书');}
 });
@@ -557,7 +564,7 @@ const coverEl=(b,cls='')=>{const color=/^#[a-f0-9]{6}$/i.test(b?.coverColor||'')
 const cover=(name,cls='')=>coverEl(engine?.state.books.find(b=>b.name===name),cls);
 const dd=(id,label,options,current)=>{const cur=dropdownSel[id]!==undefined?dropdownSel[id]:current;dropdownSel[id]=cur;const txt=((options.find(o=>String(o[0])===String(cur)))||[null,cur])[1];return `<div class="vc-field"><span class="vc-field-label">${label}</span><button class="vc-dropdown" aria-label="${E(label)}" aria-haspopup="dialog" aria-expanded="${openDropdown===id}" data-act="dropdown:${id}"><span>${E(txt)}</span>${I('chevron-down')}</button></div>`;};
 const book=()=>engine.book(bookId),chapter=()=>engine.chapter(bookId,chapterId),voice=()=>engine.state.voices.find(v=>v.id===voiceId),bookInfoTarget=()=>engine?.state?.books?.find(b=>b.id===bookId)||null;
-const voiceName=id=>id?.startsWith('preset:')?'MiMo · '+id.slice(7):engine.state.voices.find(v=>v.id===id)?.name||'尚未分配';
+const voiceName=id=>{if(id?.startsWith('preset:')){const p=BajiaoTtsAdapters.resolveAnyPreset(id);const prov=p?BajiaoTtsAdapters.providerOf(p.provider).name:currentTtsName();const compat=engine?BajiaoTtsAdapters.isPresetCompatible(id,engine.state.settings):true;return prov+' · '+(p?.name||id.slice(7))+(compat?'':'（非当前引擎）');}return engine.state.voices.find(v=>v.id===id)?.name||'尚未分配';};
 const textLen=c=>c.unloaded?(c.textLength||0):(typeof c.text==='string'?c.text.length:(c.textLength||0));
 const segCount=c=>c.unloaded?(c.segmentCount||0):(Array.isArray(c.segments)?c.segments.length:(c.segmentCount||0));
 const pendingConfirm=()=>{if(!engine)return 0;return engine.state.tasks.filter(t=>t.status==='waiting'||t.status==='failed').length;};
@@ -570,7 +577,7 @@ function toast(message){const t=$('#toast');if(!t)return;clearTimeout(toast.time
 function hideToast(){const t=$('#toast');if(!t||!t.textContent)return;clearTimeout(toast.timer);t.classList.add('vc-toast-hide');clearTimeout(hideToast._t);hideToast._t=setTimeout(()=>{t.textContent='';t.classList.remove('vc-toast-hide');},380);}
 document.addEventListener('click',()=>{try{hideToast();}catch(e){}},true);
 async function busy(fn,label='正在处理…'){if(!$('#busy').hidden)return;$('#busy').hidden=false;$('#busy div').textContent=label;try{return await fn();}catch(e){toast(cleanErr(e));}finally{$('#busy').hidden=true;render();}}
-function go(p,allowLeave=false){if(p==='policy'||p==='models')p='settings';if(p!==page&&productionLeave(()=>go(p,allowLeave)))return;if(p!==page&&productionPages.includes(page))settingsUI.clear();if(!allowLeave&&page==='voicedetail'&&p!==page&&voiceDirty()){askVoiceLeave(()=>go(p,true));return;}if(p!=='choose'&&voiceSource==='preset')voiceSource='all';rememberReading();const open=()=>{const returnContext={scroll:window.scrollY,...(p==='roles'&&page==='annotated'?{fromTasks:!!window.fromTasks}:{})};resetModalFlags();if(p!=='annotated')window.fromTasks=false;const isTabSwitch=['raw','annotated','listen'].includes(page)&&['raw','annotated','listen'].includes(p);if(!isTabSwitch&&p!==page){history.push({page,bookId,chapterId,voiceId,roleName,...returnContext});}const hasSentenceTarget=p==='annotated'&&pendingSeg!=null;page=p;render();if(!hasSentenceTarget)window.scrollTo(0,0);};if(['raw','annotated','listen','editseg','task'].includes(p)){let __need=false;try{const __c=chapter();__need=!!(__c.unloaded||typeof __c.text!=='string'||!Array.isArray(__c.segments)||p==='annotated'&&(!__c.segments.length||__c.analysisDraft&&__c.analysisDraft.version!==2));}catch(e){}if(__need){busy(async()=>{try{if(p==='annotated')await engine.prepareAnnotations(bookId,chapterId);else await engine.ensureChapter(bookId,chapterId);}catch(e){toast('章节读取失败：'+(e.message||e));recoveryError=e;page='recovery';render();return;}open();},'读取章节…');}else open();}else open();}
+function go(p,allowLeave=false){if(p==='policy'||p==='models')p='settings';if(p!==page&&productionLeave(()=>go(p,allowLeave)))return;if(p!==page&&productionPages.includes(page))settingsUI.clear();if(!allowLeave&&page==='voicedetail'&&p!==page&&voiceDirty()){askVoiceLeave(()=>go(p,true));return;}if(p!=='choose'&&voiceSource==='preset')voiceSource='all';rememberReading();const open=()=>{const returnContext={scroll:window.scrollY,...(p==='roles'&&page==='annotated'?{fromTasks:!!window.fromTasks}:{})};if(p==='roles'&&page!=='roles'){const fromChapter=['raw','annotated','listen','editseg'].includes(page);const curCh=chapterId?engine?.state.books.find(b=>b.id===bookId)?.chapters.find(c=>c.id===chapterId):null;const hasChRoles=!!(fromChapter&&curCh&&((curCh.segments||[]).some(s=>!s.skip&&!s.isAd&&s.speaker&&s.speaker!=='广告'&&s.audio!=='skip')||(curCh.characterAppearances||[]).length));roleScope=hasChRoles?'chapter':'book';roleFilter='all';roleSearch='';expandedRole=null;}resetModalFlags();if(p!=='annotated')window.fromTasks=false;const isTabSwitch=['raw','annotated','listen'].includes(page)&&['raw','annotated','listen'].includes(p);if(!isTabSwitch&&p!==page){history.push({page,bookId,chapterId,voiceId,roleName,...returnContext});}const hasSentenceTarget=p==='annotated'&&pendingSeg!=null;page=p;render();if(!hasSentenceTarget)window.scrollTo(0,0);};if(['raw','annotated','listen','editseg','task'].includes(p)){let __need=false;try{const __c=chapter();__need=!!(__c.unloaded||typeof __c.text!=='string'||!Array.isArray(__c.segments)||p==='annotated'&&(!__c.segments.length||__c.analysisDraft&&__c.analysisDraft.version!==2));}catch(e){}if(__need){busy(async()=>{try{if(p==='annotated')await engine.prepareAnnotations(bookId,chapterId);else await engine.ensureChapter(bookId,chapterId);}catch(e){toast('章节读取失败：'+(e.message||e));recoveryError=e;page='recovery';render();return;}open();},'读取章节…');}else open();}else open();}
 function getChapterTarget(c){if(!c)return 'raw';if(c.audio){return 'listen';}const hasAnnotation=c.unloaded?((c.segmentCount||0)>0):(c.segments&&c.segments.length>0);if(hasAnnotation||c.status==='annotated'||c.status==='waiting'){return 'annotated';}return 'raw';}
 function leaveImport(){
   importDraft=null;delete dropdownSel.splitRule;resetModalFlags();
@@ -700,6 +707,81 @@ function roleProfileNotice(b){
  const message=roleProfileMessages.get(b.id),missing=b.characters.some(r=>engine.characterProfileMissing(r));
  return message||missing?`<div class="vc-note" role="status">${E(message||'部分角色资料待补全，将根据原文补全角色背景与声音描写。')}${missing&&!engine.profileJobs?.has(b.id)?B('补全缺失资料','fillroleprofiles',true):''}</div>`:'';
 }
+function chapterRoleCounts(b,c){
+ const counts=new Map();if(!b||!c)return counts;
+ const aliasMap=new Map();
+ for(const r of b.characters||[]){aliasMap.set(r.name,r.name);for(const a of r.aliases||[])aliasMap.set(a,r.name);}
+ for(const s of (c.segments||[])){
+  if(s.skip||s.isAd||s.speaker==='广告'||s.audio==='skip')continue;
+  const sp=String(s.speaker||'').trim();if(!sp)continue;
+  const canonical=aliasMap.get(sp)||sp;
+  counts.set(canonical,(counts.get(canonical)||0)+1);
+ }
+ if(!counts.size&&Array.isArray(c.characterAppearances)){
+  for(const name of c.characterAppearances){const canonical=aliasMap.get(name)||name;if(!counts.has(canonical))counts.set(canonical,0);}
+ }
+ return counts;
+}
+function rolesPageHtml(b,state,autoMode){
+ const appearances=engine.characterAppearances(b);
+ const curChapter=chapterId?b.chapters.find(ch=>ch.id===chapterId):null;
+ const chCounts=chapterRoleCounts(b,curChapter);
+ const isRoleProblem=r=>!r.voice&&!autoMode&&!['匹配中','设计中'].includes(roleVoiceStatus(b,r));
+ const chapterRoles=(b.characters||[]).filter(r=>chCounts.has(r.name)).sort((a,z)=>(isRoleProblem(z)-isRoleProblem(a))||((chCounts.get(z.name)||0)-(chCounts.get(a.name)||0))||(appearances.get(z.name).chapterCount-appearances.get(a.name).chapterCount));
+ const allRoles=[...(b.characters||[])].sort((a,z)=>(isRoleProblem(z)-isRoleProblem(a))||(appearances.get(z.name).chapterCount-appearances.get(a.name).chapterCount));
+ const hasChapterScope=!!(curChapter&&chapterRoles.length);
+ const inChapter=roleScope==='chapter'&&hasChapterScope;
+ const chapterIssueCount=chapterRoles.filter(isRoleProblem).length;
+ const bookIssueCount=allRoles.filter(isRoleProblem).length;
+ const bitPartCount=allRoles.filter(r=>r.bitPart===true&&r.bitPartSource==='llm').length;
+ const mainCount=allRoles.length-bitPartCount;
+ const query=roleSearch.trim().toLowerCase();
+ const baseList=inChapter?chapterRoles:allRoles;
+ const visibleRoles=inChapter?baseList:baseList.filter(r=>{
+  if(roleFilter==='attention'&&!isRoleProblem(r))return false;
+  if(roleFilter==='main'&&r.bitPart===true&&r.bitPartSource==='llm')return false;
+  if(roleFilter==='bitpart'&&!(r.bitPart===true&&r.bitPartSource==='llm'))return false;
+  if(!query)return true;
+  const hay=[r.name,...(r.aliases||[]),voiceName(r.voice),r.description||'',r.background||''].join(' ').toLowerCase();
+  return hay.includes(query);
+ });
+ const __sugs=(b.mergeSuggestions||[]);
+ const __chTitle=id=>{try{return engine.chapter(b.id,id)?.title||id;}catch(e){return id;}};
+ const __aliasHtml=r=>{
+  const spans=r.aliasSpans||{};
+  const items=(r.aliases||[]).map(a=>{
+   const ids=spans[a]||[];
+   const label=ids.length>1?`${__chTitle(ids[0])} 等 ${ids.length} 章`:ids.length?__chTitle(ids[0]):'未标注';
+   return `<span class="vc-role-alias-pill" title="${E(label)}">${E(a)}</span>`;
+  }).join('');
+  return items;
+ };
+ const headerHtml=`<div class="vc-top vc-roles-top"><button type="button" class="vc-icon" data-act="back" aria-label="返回">${I('arrow-left')}</button><div class="vc-slim-titles"><h2 class="vc-marquee"><span>角色与音色</span></h2><small class="vc-marquee"><span>${E(b.name)}${inChapter&&curChapter?' · '+E(curChapter.title):' · 全书共 '+allRoles.length+' 位角色'}</span></small></div><button type="button" class="vc-role-policy-btn" data-act="go:voicepolicy" aria-label="全局音色分配策略">${I('sliders-horizontal')}<span>分配策略</span></button></div>`;
+ const scopeTabs=hasChapterScope?`<div class="vc-tabs vc-role-scope-tabs" role="tablist" aria-label="角色范围"><button type="button" role="tab" aria-selected="${inChapter}" class="${inChapter?'active':''}" data-act="rolescope:chapter"><span>本章角色</span><span class="vc-role-tab-cnt">${chapterRoles.length}</span>${chapterIssueCount?'<i class="vc-role-tab-dot" aria-hidden="true"></i>':''}</button><button type="button" role="tab" aria-selected="${!inChapter}" class="${!inChapter?'active':''}" data-act="rolescope:book"><span>全书角色</span><span class="vc-role-tab-cnt">${allRoles.length}</span>${bookIssueCount&&inChapter?'<i class="vc-role-tab-dot" aria-hidden="true"></i>':''}</button></div>`:'';
+ const chapterSummary=inChapter?`<div class="vc-roles-ctx"><span>仅展示<b>本章出场</b>角色 · 按待处理与句数排序</span>${chapterIssueCount?`<span class="vc-annotated-issue-pill">${I('alert-circle')} ${chapterIssueCount} 位待配音</span>`:''}</div>`:'';
+ const showSearch=!inChapter&&(allRoles.length>=6||!!query);
+ const showFilters=!inChapter&&(allRoles.length>=6||bookIssueCount>0||bitPartCount>0);
+ const searchHtml=showSearch?`<div class="vc-role-search">${I('search')}<input id="roleSearch" type="search" value="${E(roleSearch)}" placeholder="搜索角色名、别名或音色…" aria-label="搜索角色">${roleSearch?`<button type="button" class="vc-role-search-clear" data-act="clearrolesearch" aria-label="清空搜索">${I('x')}</button>`:''}</div>`:'';
+ const chip=(id,label,count,tone='')=>`<button type="button" class="vc-role-chip${roleFilter===id?' active':''}${tone?' is-'+tone:''}" aria-pressed="${roleFilter===id}" data-act="rolefilter:${id}">${label} ${count}</button>`;
+ const filtersHtml=showFilters?`<div class="vc-role-chips" role="group" aria-label="筛选角色">${chip('all','全部',allRoles.length)}${bookIssueCount?chip('attention','待处理',bookIssueCount,'warn'):''}${bitPartCount?chip('main','主要',mainCount)+chip('bitpart','龙套',bitPartCount):''}</div>`:'';
+ const mergeHtml=__sugs.length&&state.settings.roleMergeMode==='review'?__sugs.map((m,i)=>`<div class="vc-role-merge-banner"><div class="vc-role-merge-copy"><strong>疑似同一人 ·「${E(m.from)}」→「${E(m.to)}」</strong>${m.reason?`<small>${E(m.reason)}</small>`:''}</div><div class="vc-role-merge-actions"><button type="button" class="vc-role-merge-ok" data-act="mergeroles:${i}">${I('check')} 合并</button><button type="button" class="vc-role-merge-no" data-act="ignoremerge:${i}">忽略</button></div></div>`).join(''):'';
+ const noticesHtml=roleAppearanceNotice(b)+roleProfileNotice(b);
+ const cardHtml=r=>{
+  const stats=appearances.get(r.name),isProblem=isRoleProblem(r),isBit=r.bitPart===true&&r.bitPartSource==='llm';
+  const isOpen=expandedRole===r.name;
+  const __tp=r.voice?voiceAuditionAction(r.voice):(r.candidate?('play:'+E(r.candidate.sample)):null);
+  const chLines=chCounts.get(r.name)||0;
+  const metric=inChapter?(chLines?'本章 '+chLines+' 句':'本章出场'):(stats.chapterCount+' 章');
+  const voiceSummary=r.voice?voiceName(r.voice):r.suggestedVoice?('未分配 · 推荐 '+voiceLabel(r.suggestedVoice)):r.candidate?'新音色待确认':roleVoiceStatus(b,r);
+  const aliases=__aliasHtml(r);
+  const bgText=r.background||(r.name==='旁白'?'以叙述者视角讲述原文。':r.profileChecked?'原文未提供可确认的背景信息。':'原文资料待补全');
+  const descText=r.description||'声线资料待补全';
+  const appearText=`已出场 ${stats.chapterCount} 章${stats.lastChapter?` · 最近出场：第 ${stats.lastChapter} 章`:''}${isBit?' · LLM 判定：龙套':''}${stats.canLendVoice?' · 低频且近期未出场':''}`;
+  return `<div data-role-name="${E(r.name)}" class="vc-role-card${isProblem?' vc-issue-card':''}${isOpen?' is-open':''}"><div class="vc-role-summary" data-act="togglerole:${E(r.name)}"><span class="vc-role-av${isProblem?' warn':r.name==='旁白'?' narrator':''}" aria-hidden="true">${E(Array.from(String(r.name))[0]||'角')}</span><div class="vc-role-main"><div class="vc-role-l1"><h3 class="vc-role-name${isProblem?' vc-issue-speaker':''}">${E(r.name)}</h3>${isBit?'<span class="vc-role-mini-tag">龙套</span>':''}<span class="vc-role-metric">${E(metric)}</span></div><button type="button" class="vc-role-voice-btn${isProblem?' is-warn':''}" data-act="chooserole:${E(r.name)}" aria-label="为${E(r.name)}选择音色：${E(voiceSummary)}"><i class="vc-role-vdot${isProblem?' warn':''}" aria-hidden="true"></i><span>${E(voiceSummary)}</span></button></div><div class="vc-role-right">${isProblem?`<button type="button" class="vc-role-assign-pill" data-act="chooserole:${E(r.name)}">待配音</button>`:__tp?`<button type="button" class="vc-role-play-btn" data-act="${__tp}" aria-label="试听${E(r.name)}音色">${I('play')}</button>`:`<span class="vc-tag">${E(roleVoiceStatus(b,r))}</span>`}<button type="button" class="vc-role-expand-btn" data-act="togglerole:${E(r.name)}" aria-expanded="${isOpen}" aria-label="${isOpen?'收起':'展开'}${E(r.name)}档案">${I('chevron-down')}</button></div></div><div class="vc-role-drawer"><div class="vc-role-drawer-inner"><div class="vc-role-profile-box"><div class="vc-role-drow vc-role-background"><span class="vc-role-dk">背景</span><span class="vc-role-dv">${E(bgText)}</span></div><div class="vc-role-drow vc-role-description"><span class="vc-role-dk">声线</span><span class="vc-role-dv">${E(descText)}</span></div>${aliases?`<div class="vc-role-drow"><span class="vc-role-dk">别名</span><span class="vc-role-dv">${aliases}</span></div>`:''}<div class="vc-role-drow vc-role-appearance"><span class="vc-role-dk">出场</span><span class="vc-role-dv">${E(appearText)}</span></div>${r.reason?`<div class="vc-role-drow"><span class="vc-role-dk">说明</span><span class="vc-role-dv">${E(r.reason)}</span></div>`:''}</div><div class="vc-role-actions">${r.suggestedVoice&&!r.voice?`<button type="button" class="vc-role-act-primary" data-act="acceptsuggested:${E(r.name)}">采用推荐</button>`:''}<button type="button" class="${r.suggestedVoice&&!r.voice?'vc-role-act-soft':isProblem?'vc-role-act-primary':'vc-role-act-soft'}" data-act="chooserole:${E(r.name)}">${r.voice?'更换音色':'选用音色'}</button><button type="button" class="vc-role-act-ghost" data-act="candidate:${E(r.name)}">${r.candidate?'确认新设计':'制作新音色'}</button>${isProblem?`<button type="button" class="vc-role-act-ghost" data-act="ignorerole:${E(r.name)}">自动设计</button>`:''}</div></div></div></div>`;
+ };
+ const emptyHtml=`<div class="empty"><p>${query?'没有匹配的角色':'当前筛选下没有角色'}</p>${B('查看全部角色','resetrolefilters',true)}</div>`;
+ return headerHtml+scopeTabs+chapterSummary+searchHtml+filtersHtml+mergeHtml+noticesHtml+(visibleRoles.length?`<div class="vc-cast-list">${visibleRoles.map(cardHtml).join('')}</div>`:emptyHtml);
+}
 function loadRoleProfiles(force=false){
  const bid=bookId,b=engine?.state.books.find(b=>b.id===bid);
  if(!b||engine.profileJobs?.has(bid)||!b.characters.some(r=>engine.characterProfileMissing(r))||!force&&(roleProfileAttempts.has(bid)||!configured.llmConfigured))return;
@@ -715,9 +797,11 @@ let renderedModalMarkup='',renderedModalContext='';
 let renderedContentMarkup='',renderedContentContext='';
 let playerSheetTab='chapters';
 let seekDragging=false,seekRenderPending=false,seekCommitting=false,seekRequest=0;
-// Retain subtitle nodes during background production so highlighting and gestures survive.
+let transcriptLayoutVersion=0;
+// Retain subtitle nodes and highlight cursor during background production so transitions and gestures survive.
 function retainTranscript(previous,next){
- const rows=new Map(Array.from(previous.children).map(row=>[row.dataset.segstream,row]));
+ const cursor=previous.querySelector(':scope > .vc-transcript-cursor');
+ const rows=new Map(Array.from(previous.children).filter(row=>row!==cursor).map(row=>[row.dataset.segstream,row]));
  for(const incoming of Array.from(next.children)){
   const row=rows.get(incoming.dataset.segstream);if(!row)continue;
   for(const key of ['act','start','end']){if(incoming.dataset[key]!=null)row.dataset[key]=incoming.dataset[key];else delete row.dataset[key];}
@@ -729,7 +813,36 @@ function retainTranscript(previous,next){
   }
   incoming.replaceWith(row);
  }
- previous.replaceChildren(...next.children);return previous;
+ previous.replaceChildren(...(cursor?[cursor,...next.children]:next.children));return previous;
+}
+function syncTranscriptCursor(panel,best,instant=false){
+ if(!panel)return;
+ let cursor=panel.querySelector(':scope > .vc-transcript-cursor');
+ if(!best){if(cursor)cursor.classList.remove('is-visible');panel._cursorTarget=null;return;}
+ if(!cursor){
+  cursor=document.createElement('div');
+  cursor.className='vc-transcript-cursor';
+  cursor.setAttribute('aria-hidden','true');
+  panel.prepend(cursor);
+  panel.classList.add('has-cursor');
+ }
+ if(!instant&&panel._cursorTarget===best&&panel._cursorVer===transcriptLayoutVersion&&cursor.classList.contains('is-visible'))return;
+ const top=best.offsetTop,left=best.offsetLeft,width=best.offsetWidth,height=best.offsetHeight;
+ if(!(height>0&&width>0))return;
+ const snap=instant||!cursor.classList.contains('is-visible')||panel._cursorVer!==transcriptLayoutVersion;
+ panel._cursorTarget=best;panel._cursorVer=transcriptLayoutVersion;
+ if(snap){
+  cursor.classList.add('is-instant');
+  cursor.style.left=left+'px';cursor.style.width=width+'px';cursor.style.height=height+'px';
+  cursor.style.transform=`translate3d(0,${top}px,0)`;
+  cursor.classList.add('is-visible');
+  void cursor.offsetHeight;
+  cursor.classList.remove('is-instant');
+ }else{
+  cursor.style.left=left+'px';cursor.style.width=width+'px';cursor.style.height=height+'px';
+  cursor.style.transform=`translate3d(0,${top}px,0)`;
+  cursor.classList.add('is-visible');
+ }
 }
 function updateScreen(markup,context){
   const active=document.activeElement;
@@ -802,7 +915,7 @@ function syncFooterLayout(){
   if(window.ResizeObserver){footerObserver=new ResizeObserver(update);for(const [selector] of entries){const el=$(selector);if(el)footerObserver.observe(el);}}
 }
 let lastViewportWidth=innerWidth,lastViewportHeight=innerHeight;
-window.addEventListener('resize',()=>{const keyboardClosed=Math.abs(innerWidth-lastViewportWidth)<2&&innerHeight-lastViewportHeight>100;lastViewportWidth=innerWidth;lastViewportHeight=innerHeight;if(keyboardClosed&&document.activeElement?.matches('input,textarea,select'))document.activeElement.blur();syncFooterLayout();});
+window.addEventListener('resize',()=>{const keyboardClosed=Math.abs(innerWidth-lastViewportWidth)<2&&innerHeight-lastViewportHeight>100;lastViewportWidth=innerWidth;lastViewportHeight=innerHeight;transcriptLayoutVersion++;if(keyboardClosed&&document.activeElement?.matches('input,textarea,select'))document.activeElement.blur();syncFooterLayout();const panel=document.getElementById('transcriptPanel');if(panel&&page==='listen')syncTranscriptCursor(panel,panel.querySelector('.vc-transcript-line.active'),true);});
 function syncModalUI(){
   const overlay=$('.vc-modal-overlay');
   $('#screen-content').inert=!!overlay;
@@ -859,7 +972,7 @@ function segmentQualityControls(b,c,s,showControls=true){
 function render(){if(!engine||taskDrag)return;if(page==='listen'&&seekDragging){seekRenderPending=true;return;}if(page==='detail'&&catalogSheet?.interacting&&!hasModal()&&!productionDialogClose){catalogRenderPending=true;return;}const panelScroll=document.getElementById('segment-panel-scroll');if(panelScroll&&segmentPanel)segmentPanel.scroll=panelScroll.scrollTop;const context=page==='detail'?['detail',bookId].join('|'):[page,bookId,chapterId,voiceId,roleName].join('|');const keepForm=lastRenderedContext===context,fromListening=lastRenderedContext?.startsWith('listen|'),readingFocusRequested=pendingSeg!=null;if(!keepForm)readingPlaybackEntry++;const catalogAnchor=keepForm&&page==='detail'?captureCatalogAnchor():null;const enteringCatalog=page==='detail'&&!keepForm;const formDraft=keepForm?Array.from(document.querySelectorAll('#screen input[id]:not([type=range]):not([type=hidden]), #screen textarea[id]')).map(el=>({id:el.id,value:el.value,preserveValue:!settingsUI?.isPage(page)&&(!el.hasAttribute('data-tts-prompt')||el.value!==el.defaultValue),checked:el.checked,focused:el===document.activeElement,start:el.selectionStart,end:el.selectionEnd})):[];lastRenderedContext=context;const state=engine.state;if(bookId){const b=state.books.find(b=>b.id===bookId);selected=b?selected.filter(id=>b.chapters.some(c=>c.id===id)):[];}const autoMode=state.settings?.voiceAdoptionMode==='auto';let h='';
 if(page==='design'&&designJob?.result&&designJob.bookId===bookId&&designJob.roleName===roleName&&!candidate)candidate=designJob.result;
 switch(page){
-case 'shelf':{let resumeBanner='';if(engine?.state?.lastPlayback){const lp=engine.state.lastPlayback;const rb=engine.state.books.find(b=>b.id===lp.bookId);const rc=rb?.chapters.find(c=>c.id===lp.chapterId&&(c.audio||c.segmentCount||(c.segments||[]).some(s=>s.audio&&s.audio!=='skip')));if(rb&&rc){const listened=rc.duration>0?Math.min(100,Math.round((Number(lp.position)||0)/(rc.duration*10))):0;resumeBanner=`<div class="vc-resume-banner"><div class="vc-resume-thumb" aria-hidden="true">${coverEl(rb)}</div><div class="vc-resume-info"><small>上次听至 · ${E(rb.name)}</small><strong>${E(rc.title)}</strong>${listened?`<i class="vc-resume-bar" role="progressbar" aria-label="本章已听 ${listened}%" aria-valuenow="${listened}" aria-valuemin="0" aria-valuemax="100"><i style="width:${listened}%"></i></i>`:''}</div><button class="vc-btn primary" data-act="resumebook:${rb.id}:${rc.id}">${I('play')} 继续收听</button></div>`;}}h=shelfHeader(state)+(!configured.llmConfigured||!configured.ttsConfigured?`<div class="vc-note">开始制作前，先配置语言模型与 MiMo TTS。${L('配置模型 →','go:models')}</div>`:'')+resumeBanner+(state.books.length?`<div class="vc-covers">${state.books.map(b=>shelfMulti?`<button class="vc-book vc-book-select ${shelfSelected.includes(b.id)?'is-selected':''}" data-act="book:${b.id}" aria-pressed="${shelfSelected.includes(b.id)}" aria-label="选择${E(b.name)}">${coverEl(b)}<span class="vc-book-check" aria-hidden="true">${shelfSelected.includes(b.id)?I('check'):''}</span><h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`:`<button class="vc-book" data-act="book:${b.id}">${coverEl(b)}<h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`).join('')}</div>`:`<div class="empty">${I('book-open')}<h3>你的第一本有声书</h3><p class="vc-sub">导入 TXT / EPUB，或先体验示例小说。</p>${B('导入小说','importbook')}<p>${L('添加示例文本','samplebook')}</p></div>`);break;}
+case 'shelf':{let resumeBanner='';if(engine?.state?.lastPlayback){const lp=engine.state.lastPlayback;const rb=engine.state.books.find(b=>b.id===lp.bookId);const rc=rb?.chapters.find(c=>c.id===lp.chapterId&&(c.audio||c.segmentCount||(c.segments||[]).some(s=>s.audio&&s.audio!=='skip')));if(rb&&rc){const listened=rc.duration>0?Math.min(100,Math.round((Number(lp.position)||0)/(rc.duration*10))):0;resumeBanner=`<div class="vc-resume-banner"><div class="vc-resume-thumb" aria-hidden="true">${coverEl(rb)}</div><div class="vc-resume-info"><small>上次听至 · ${E(rb.name)}</small><strong>${E(rc.title)}</strong>${listened?`<i class="vc-resume-bar" role="progressbar" aria-label="本章已听 ${listened}%" aria-valuenow="${listened}" aria-valuemin="0" aria-valuemax="100"><i style="width:${listened}%"></i></i>`:''}</div><button class="vc-btn primary" data-act="resumebook:${rb.id}:${rc.id}">${I('play')} 继续收听</button></div>`;}}h=shelfHeader(state)+(!configured.llmConfigured||!configured.ttsConfigured?`<div class="vc-note">开始制作前，先配置语言模型与语音引擎。${L('配置模型 →','go:models')}</div>`:'')+resumeBanner+(state.books.length?`<div class="vc-covers">${state.books.map(b=>shelfMulti?`<button class="vc-book vc-book-select ${shelfSelected.includes(b.id)?'is-selected':''}" data-act="book:${b.id}" aria-pressed="${shelfSelected.includes(b.id)}" aria-label="选择${E(b.name)}">${coverEl(b)}<span class="vc-book-check" aria-hidden="true">${shelfSelected.includes(b.id)?I('check'):''}</span><h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`:`<button class="vc-book" data-act="book:${b.id}">${coverEl(b)}<h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`).join('')}</div>`:`<div class="empty">${I('book-open')}<h3>你的第一本有声书</h3><p class="vc-sub">导入 TXT / EPUB，或先体验示例小说。</p>${B('导入小说','importbook')}<p>${L('添加示例文本','samplebook')}</p></div>`);break;}
 case 'detail':{
   const b=book();
   if(!b){go('shelf');break;}
@@ -929,8 +1042,24 @@ case 'raw':case 'annotated':case 'listen':{const b=book(),c=chapter();h=page==='
 if(c.audioStale&&!(engine.state.settings.dismissedStaleNotices||[]).includes(staleNoticeKey()))h+=`<aside class="vc-note vc-stale-notice"><span>正在听旧版成品；标注已改变，可重新制作。旧版会保留到新音频完成。</span><button type="button" class="vc-icon" data-act="dismissstalenotice" aria-label="关闭旧版成品提示">${I('x')}</button></aside>`;if(page==='raw')h+=typeof c.text==='string'?(()=>{let __units=[];try{__units=Bajiao.units?Bajiao.units(c.text):[{id:0,text:c.text}];}catch(e){__units=[{id:0,text:c.text}];}return `<article class="reader" id="rawArticle">${__units.map(u=>{const __t=String(u.text??'');const __paras=__t.split('\n');return `<p>${__paras.map(__p=>`<span class="vc-raw-seg" data-rawseg="${u.id}">${E(__p)}</span>`).join('<br>')}</p>`;}).join('')}</article>`;})():`<div class="empty"><p>章节文本缺失，无法显示原文。</p><small>可以重读本章，或从原文件恢复本章。</small></div>`;
 if(page==='annotated'){
   if((c.segments||[]).length){
-    const firstPending=(c.segments||[]).find(s=>s.annotationStatus==='pending');
-    h+=`<p class="vc-annotated-count">共 ${segCount(c)} 个段落</p>`+(c.segments||[]).map(s=>{const isProblem=needsSpeakerConfirmation(s),voiceProblem=needsVoiceConfirmation(s);return `<div class="vc-quote ${needsProductionResume(s)?'vc-production-issue ':''}${isProblem||voiceProblem?'vc-issue-card uncertain':s.speaker==='旁白'?'':'speaker'}" data-seg="${s.id}"><div class="vc-row">${L(E(s.speaker)+' '+I('pencil'),'editseg:'+s.id)}<small>${E(s.emotion)}</small>${s.annotationStatus==='pending'?'':s.qualityStatus==='pending'&&!s.audio?'<span class="vc-tag warn" title="'+E(s.failReason||'音频待核验')+'">音频待处理</span>':s.audio&&s.audio!=='skip'?(s.qualityStatus==='passed_with_warnings'?'<span class="vc-tag warn">已合成·建议试听</span>':'<span class="vc-tag">已合成</span>'):s.audio==='skip'?(s.failReason?'<span class="vc-tag warn" title="'+E(s.failReason)+'">跳过·合成失败</span>':'<span class="vc-tag">已跳过</span>'):'<span class="vc-tag" style="opacity:.55">待合成</span>'}${s.annotationStatus==='pending'&&!s.annotationError?'<span class="vc-tag">待标注</span>':s.annotationStatus==='fallback'?'<span class="vc-tag" title="'+E(s.annotationFallbackReason||'说话人无法确定')+'">旁白兜底</span>':''}${voiceProblem&&!isProblem?'<span class="vc-issue-badge">待确认音色</span>':''}${isProblem?`<span class="vc-issue-badge">${I('alert-circle')} ${s.annotationError?'标注待处理':'待确认说话人'}</span>`:''}<button type="button" class="vc-segment-trigger od-touch" data-act="opensegment:${s.id}" aria-label="第${c.segments.indexOf(s)+1}段操作" aria-haspopup="dialog" aria-expanded="${!!segmentPanel&&segmentPanel.id===String(s.id)}">${I('ellipsis')}</button></div><p class="vc-quote-text">${E(s.text)}</p>${isProblem&&s.annotationError?`<p class="vc-sub">本句自动标注未完成，可修改说话人或使用旁白；其余句子的结果已保留。</p><details class="vc-error-detail"><summary>失败详情</summary><code>${E(String(s.annotationError))}</code></details>`:''}${isProblem?`<div class="vc-issue-actions">${L(I('pencil')+'修改说话人','editseg:'+s.id)}<button class="vc-btn-ignore" data-act="ignorespeaker:${s.id}">${I('fast-forward')} ${s.annotationError?'使用旁白':'忽略（沿用识别）'}</button></div>`:''}${voiceProblem?`<div class="vc-issue-actions">${L('为本角色分配音色','chooserole:'+s.speaker)}</div>`:''}${c.analysisDraft&&s===firstPending?`<div class="vc-issue-actions">${B('继续 AI 标注','analyze',true,engine.state.tasks.some(t=>t.bookId===b.id&&t.chapterId===c.id&&t.status==='running'))}</div>`:''}${s.retryError||s.qualityStatus==='pending'&&!s.audio?`<div class="vc-issue-actions">${L('核对朗读并重新合成','opensegment:'+s.id)}${s.qualityStatus==='pending'&&!s.audio?B('跳过本句合成','toggleskip:'+s.id,true,engine.segmentBusy(b.id,c.id,s.id)):''}</div>`:''}${productionIssueHtml(s)}${s.qualityStatus==='pending'&&!s.audio?`<div class="vc-sub">${errorMarkup({message:s.failReason||'请核对音频后重试。',provider:'tts'})}</div>${s.speechDraft?.pendingRaw?.file?.id&&s.speechDraft.pendingRaw.playable!==false?L(I('play')+'试听原始返回','play:'+s.speechDraft.pendingRaw.file.id):''}`:''}</div>`;}).join('');
+    const segs=c.segments||[];
+    const firstPending=segs.find(s=>s.annotationStatus==='pending');
+    const issuesCount=readingIssues().length;
+    const isSegSkipped=s=>!!(s.skip||s.isAd||s.speaker==='广告'||s.audio==='skip');
+    const readyCount=segs.filter(s=>!isSegSkipped(s)&&s.audio&&s.audio!=='skip').length;
+    const pendingCount=segs.filter(s=>!isSegSkipped(s)&&!s.audio).length;
+    const statParts=[`<span>共 <b>${segCount(c)}</b> 段</span>`];
+    if(readyCount)statParts.push(`<span>已合成 ${readyCount}</span>`);
+    if(pendingCount)statParts.push(`<span>待合成 ${pendingCount}</span>`);
+    h+=`<div class="vc-annotated-meta"><div class="vc-annotated-stats">${statParts.join('<span class="vc-meta-sep" aria-hidden="true">·</span>')}</div>${issuesCount?`<span class="vc-annotated-issue-pill">${I('alert-circle')} ${issuesCount} 处待处理</span>`:''}</div><div class="vc-annotated-list">`+segs.map((s,idx)=>{
+      const isProblem=needsSpeakerConfirmation(s),voiceProblem=needsVoiceConfirmation(s),prodIssue=needsProductionResume(s);
+      const skipped=isSegSkipped(s),isDialogue=!skipped&&s.speaker&&s.speaker!=='旁白';
+      const avatar=isDialogue?`<span class="vc-speaker-avatar" aria-hidden="true">${E(Array.from(String(s.speaker))[0]||'角')}</span>`:'';
+      const statusTag=s.annotationStatus==='pending'?'':s.qualityStatus==='pending'&&!s.audio?'<span class="vc-tag warn" title="'+E(s.failReason||'音频待核验')+'">音频待处理</span>':s.audio&&s.audio!=='skip'?(s.qualityStatus==='passed_with_warnings'?'<span class="vc-tag warn">已合成 · 建议试听</span>':'<span class="vc-tag is-quiet is-ready">已合成</span>'):skipped?(s.failReason?'<span class="vc-tag warn" title="'+E(s.failReason)+'">跳过 · 合成失败</span>':'<span class="vc-tag is-quiet is-skipped">已跳过</span>'):'<span class="vc-tag is-quiet is-pending">待合成</span>';
+      const extraTag=s.annotationStatus==='pending'&&!s.annotationError?'<span class="vc-tag is-quiet is-pending">待标注</span>':s.annotationStatus==='fallback'?'<span class="vc-tag is-quiet" title="'+E(s.annotationFallbackReason||'说话人无法确定')+'">旁白兜底</span>':'';
+      const cueText=!skipped&&String(s.emotion||'').trim()?`<div class="vc-quote-cue"><span class="vc-cue-label">演绎</span><span class="vc-cue-text">${E(s.emotion)}</span></div>`:'';
+      return `<div class="vc-quote${prodIssue?' vc-production-issue':''}${skipped?' is-skip':''}${isProblem||voiceProblem?' vc-issue-card uncertain':isDialogue?' speaker':''}" data-seg="${s.id}"><div class="vc-row"><button type="button" class="vc-link vc-speaker-chip" data-act="editseg:${s.id}">${avatar}<span class="vc-speaker-name">${E(s.speaker)}</span>${I('pencil')}</button><span class="vc-playing-indicator" aria-hidden="true"><span class="vc-eq-bars"><i></i><i></i><i></i></span>朗读中</span>${statusTag}${extraTag}${voiceProblem&&!isProblem?'<span class="vc-issue-badge">待确认音色</span>':''}${isProblem?`<span class="vc-issue-badge">${I('alert-circle')} ${s.annotationError?'标注待处理':'待确认说话人'}</span>`:''}<button type="button" class="vc-segment-trigger od-touch" data-act="opensegment:${s.id}" aria-label="第${idx+1}段操作" aria-haspopup="dialog" aria-expanded="${!!segmentPanel&&segmentPanel.id===String(s.id)}">${I('ellipsis')}</button></div><p class="vc-quote-text">${E(s.text)}</p>${cueText}${isProblem&&s.annotationError?`<p class="vc-sub">本句自动标注未完成，可修改说话人或使用旁白；其余句子的结果已保留。</p><details class="vc-error-detail"><summary>失败详情</summary><code>${E(String(s.annotationError))}</code></details>`:''}${isProblem?`<div class="vc-issue-actions">${L(I('pencil')+'修改说话人','editseg:'+s.id)}<button class="vc-btn-ignore" data-act="ignorespeaker:${s.id}">${I('fast-forward')} ${s.annotationError?'使用旁白':'忽略（沿用识别）'}</button></div>`:''}${voiceProblem?`<div class="vc-issue-actions">${L('为本角色分配音色','chooserole:'+s.speaker)}</div>`:''}${c.analysisDraft&&s===firstPending?`<div class="vc-issue-actions">${B('继续 AI 标注','analyze',true,engine.state.tasks.some(t=>t.bookId===b.id&&t.chapterId===c.id&&t.status==='running'))}</div>`:''}${s.retryError||s.qualityStatus==='pending'&&!s.audio?`<div class="vc-issue-actions">${L('核对朗读并重新合成','opensegment:'+s.id)}${s.qualityStatus==='pending'&&!s.audio?B('跳过本句合成','toggleskip:'+s.id,true,engine.segmentBusy(b.id,c.id,s.id)):''}</div>`:''}${productionIssueHtml(s)}${s.qualityStatus==='pending'&&!s.audio?`<div class="vc-sub">${errorMarkup({message:s.failReason||'请核对音频后重试。',provider:'tts'})}</div>${s.speechDraft?.pendingRaw?.file?.id&&s.speechDraft.pendingRaw.playable!==false?L(I('play')+'试听原始返回','play:'+s.speechDraft.pendingRaw.file.id):''}`:''}</div>`;
+    }).join('')+'</div>';
   }else{
     h+=`<div class="empty"><p>还没有标注结果。</p>${B('AI 识别角色','analyze')}</div>`;
   }
@@ -958,9 +1087,10 @@ const isStream = isChapterStreaming(c);
   const durationLabel = isStream ? (totalUnits + ' 句') : fmt(totalUnits / 1000);
   const curLabel = isStream ? '0 句' : '00:00';
   const bufferStyle=isStream?' style="--seek-buffer-position:'+(totalUnits?Math.min(100,Math.round(streamPrefix(c).length/totalUnits*100)):0)+'%"':'';
+  const playBtnActive=chapterPlaybackActive(b,c,miniPlayingState);
   h += '<div class="vc-dock"><i class="vc-dock-grab" aria-hidden="true"></i>' + listenDockStatus(b,c)
     + '<div class="vc-player-progress"'+bufferStyle+'><div class="vc-seek-track"><input type="range" id="seek" class="big-progress" min="0" max="' + totalUnits + '" value="0" aria-label="播放进度"><div class="vc-seek-times"><small class="vc-seek-bubble"><span id="playtime">' + curLabel + '</span><span aria-hidden="true">/</span><span id="playduration">' + durationLabel + '</span></small></div></div></div>'
-    + '<div class="vc-ctlbar"><button class="vc-seek-step" data-act="seekback" aria-label="快退15秒">' + I('rotate-ccw') + '<span>15</span></button><button class="vc-ctl' + (hasPrev?'':' disabled') + '" data-act="prevchapter" title="上一章"' + (hasPrev?'':' disabled') + '>' + I('skip-back') + '</button><button class="vc-ctl primary" data-act="playchapter" id="playBtn" aria-label="播放">' + I('play') + '</button><button class="vc-ctl' + (hasNext?'':' disabled') + '" data-act="nextchapter" title="下一章"' + (hasNext?'':' disabled') + '>' + I('skip-forward') + '</button><button class="vc-seek-step" data-act="seekforward" aria-label="快进15秒">' + I('rotate-cw') + '<span>15</span></button></div>'
+    + '<div class="vc-ctlbar"><button class="vc-seek-step" data-act="seekback" aria-label="快退15秒">' + seekStepIcon('back') + '</button><button class="vc-ctl' + (hasPrev?'':' disabled') + '" data-act="prevchapter" title="上一章"' + (hasPrev?'':' disabled') + '>' + I('skip-back') + '</button><button class="vc-ctl primary" data-act="playchapter" id="playBtn" data-playing="' + playBtnActive + '" aria-label="' + (playBtnActive?'暂停':'播放') + '">' + I(playBtnActive?'pause':'play') + '</button><button class="vc-ctl' + (hasNext?'':' disabled') + '" data-act="nextchapter" title="下一章"' + (hasNext?'':' disabled') + '>' + I('skip-forward') + '</button><button class="vc-seek-step" data-act="seekforward" aria-label="快进15秒">' + seekStepIcon('forward') + '</button></div>'
     + '<div class="vc-player-tools"><button class="vc-ctl vc-ctl-speed" data-act="speedmodal" title="倍速">' + I('gauge') + '<span class="vc-spd-val" id="speedBtnVal">' + curSpeed + 'x</span></button><button class="vc-timer-button" data-act="sleepmenu" aria-label="睡眠定时">' + I('timer') + '<span>定时</span><span data-sleep-status></span></button><button class="vc-ctl vc-ctl-catalog" data-act="playercatalog" title="章节目录" aria-label="章节目录">' + I('list') + '<span>目录</span></button></div></div>';
 
     
@@ -974,12 +1104,12 @@ case 'splitpreview':{h=BajiaoImport.renderDraft(importDraft,{E,I,B,top,dd,field,
 case 'voiceimport':h=top('导入样本')+`<h1 class="vc-title">一段朗读，就是一种声音。</h1><p class="vc-sub">填写容易辨认的名称，以及性别、年龄、音质、口音等完整声音描述。MP3 / WAV；编码后不超过 10 MB。</p>${imports.map((f,i)=>`<div class="vc-panel"><p class="vc-filename">${E(f.name)}</p>${field('音色名称','import-name-'+i,f.name.replace(/\.[^.]+$/,''))}${field('音色描述','import-'+i,f.description||'')}<div class="vc-row"><small>${f.format.toUpperCase()} · ${(f.size/1000000).toFixed(2)} MB</small>${L('播放样本','play:'+f.id)}</div></div>`).join('')}<button class="vc-btn full" data-act="saveimports">保存 ${imports.length} 个样本</button><p class="footer-note">可直接用于克隆合成，不必先设计或创建声音 ID。</p>`;break;
 case 'voicedetail':{const v=voice();h=top('我的音色')+`${field('音色名称','vname',v.name)}`+area('音色描述 · 音质、发声、口音、节奏与声音气质','vdescription',v.description)+`<label class="vc-label"><span>参与 AI 自动匹配</span><input type="checkbox" id="venabled" ${v.enabled?'checked':''}></label><div class="vc-split">${B('播放参考样本','play:'+v.sample,true)}${B('保存描述','savevoice')}</div><div class="vc-panel"><h3>克隆试音</h3>${area('用此声线朗读新文本','trialText','山里的风停了，故事才刚刚开始。')}${B('生成并播放试音','trial')}</div><div class="vc-danger-zone"><button class="vc-btn danger full" data-act="deletevoice:${v.id}">${I('trash-2')} 删除此音色</button></div><p class="footer-note">删除后，该音色将从音色库移除，已绑定此音色的角色将恢复为未分配状态。</p>`;break;}
 case 'design':h=top(roleName?'确认新角色音色':'设计新音色')+`<div class="vc-note">音色名根据声音特征自动生成，如「开朗青年男性」。${candidate?`当前名称：${E(candidate.name)}`:''}</div>${area('音色描述（保留完整声音细节，可参考评书先生、纪录片旁白等声音风格）','designDescription',candidate?.description||(roleName?book().characters.find(r=>r.name===roleName)?.description:'')||'')}${area('样本朗读内容（留空自动生成适配文本）','designText',candidate?.previewCustomized===false?'':candidate?.previewText||'')}${candidate?.previewCustomized===false&&candidate.previewText?`<p class="vc-sub">适配试听文本：${E(candidate.previewText)}</p>`:''}<div class="vc-split">${B(candidate?'重新生成样本':'生成试听样本','designsample')}${candidate?B('试听样本','play:'+candidate.sample,true):''}</div>${candidate?`<div class="vc-note">候选样本已返回，确认后可复用。</div><button class="vc-btn full" data-act="acceptsample">${roleName?'采用样本并继续配音':'保存到我的音色'}</button>`:''}`;break;
-case 'roles':{const b=book(),appearances=engine.characterAppearances(b),sortedRoles=[...b.characters].sort((a,z)=>appearances.get(z.name).chapterCount-appearances.get(a.name).chapterCount);const __sugs=(b.mergeSuggestions||[]);const __chTitle=id=>{try{return engine.chapter(b.id,id)?.title||id;}catch(e){return id;}};const __aliasHtml=r=>{const spans=r.aliasSpans||{};const items=(r.aliases||[]).map(a=>{const ids=spans[a]||[];const label=ids.length>1?`${__chTitle(ids[0])} 等 ${ids.length} 章`:ids.length?__chTitle(ids[0]):'未标注';const list=ids.length>1?`<details class="vc-alias-list"><summary>查看 ${ids.length} 章</summary><p class="vc-sub">${ids.map(__chTitle).map(E).join('、')}</p></details>`:'';return `<div class="vc-alias-row"><span>${E(a)}</span><small>${E(label)}</small></div>${list}`;}).join('');return items?`<div class="vc-alias-block"><div class="vc-alias-head">曾用名 / 别名 · 音色共用</div>${items}</div>`:'';};h=top('角色与音色')+`<h1 class="vc-title">角色绑定，全书一致。</h1><p class="vc-sub">${E(b.name)}${autoMode?' · 匹配与设计的音色自动采用。':' · 匹配与设计的音色先试听确认。'}</p>`+(__sugs.length&&state.settings.roleMergeMode==='review'?`<div class="vc-panel vc-issue-card"><div class="vc-row"><b class="vc-nowrap">疑似同一人 · 待合并确认</b></div>${__sugs.map((m,i)=>`<div class="vc-alias-row"><span>「${E(m.from)}」→「${E(m.to)}」</span><small>${E(m.reason||'')}</small></div><div class="vc-issue-actions"><button class="vc-btn secondary" data-act="mergeroles:${i}">${I('check')} 确认合并</button><button class="vc-btn-ignore" data-act="ignoremerge:${i}">${I('x')} 不是同一人</button></div>`).join('')}</div>`:'')+roleAppearanceNotice(b)+roleProfileNotice(b)+`<p class="vc-sub">按已标注章节的出场章数排序，同章多次只计一次。龙套由 LLM 判断；可借用累计出场不超过 3 章、最近 5 个已标注章节未出现的角色音色。</p>${sortedRoles.map(r=>{const stats=appearances.get(r.name);const isProblem=!r.voice&&!autoMode&&!['匹配中','设计中'].includes(roleVoiceStatus(b,r));const __tp=r.voice?voiceAuditionAction(r.voice):(r.candidate?('play:'+E(r.candidate.sample)):null);return `<div data-role-name="${E(r.name)}" class="vc-panel vc-role-card ${isProblem?'vc-issue-card':''}"><div class="vc-row"><div class="vc-avatar ${isProblem?'warn':''}">${E(r.name[0])}</div><div style="flex:1"><h3 class="${isProblem?'vc-issue-speaker':''}">${E(r.name)}</h3><small>${E(voiceName(r.voice))}</small></div>${isProblem?`<span class="vc-issue-badge">${I('alert-circle')} 待确认音色</span>`:__tp?`<button class="vc-btn secondary" data-act="${__tp}">${I('play')} 试听</button>`:T(roleVoiceStatus(b,r),!r.voice)}</div><p class="vc-sub vc-role-appearance">已出场 ${stats.chapterCount} 章${stats.lastChapter?` · 最近出场：第 ${stats.lastChapter} 章`:''}${r.bitPart===true&&r.bitPartSource==='llm'?' · LLM 判定：龙套':''}${stats.canLendVoice?' · 低频且近期未出场':''}</p><p class="vc-sub vc-role-background"><b>角色背景：</b>${E(r.background||(r.name==='旁白'?'以叙述者视角讲述原文。':r.profileChecked?'原文未提供可确认的背景信息。':'原文资料待补全'))}</p><p class="vc-sub vc-role-description"><b>声音描写：</b>${E(r.description||'声线资料待补全')}</p>${__aliasHtml(r)}${r.reason?`<p class="mini">${E(r.reason)}</p>`:''}<div class="${isProblem?'vc-issue-actions':'vc-row'}">${L('从已有音色中选择','chooserole:'+r.name)}${r.suggestedVoice&&!r.voice?B('采用匹配音色','acceptsuggested:'+r.name,true):''}${r.candidate?L('试听并确认新设计','candidate:'+r.name):B('制作新音色','candidate:'+r.name,true)}${isProblem?`<button class="vc-btn-ignore" data-act="ignorerole:${E(r.name)}">${I('fast-forward')} 忽略（自动设计）</button>`:''}</div></div>`;}).join('')}${menu('workflow','全局音色分配','新书默认音色与匹配策略','go:voicepolicy')}`;break;}
+case 'roles':{const b=book();h=rolesPageHtml(b,state,autoMode);break;}
 case 'choose':h=top('为'+roleName+'选音色')+`<div class="vc-note">先试听再选用。更换音色后，已有音频保留，后续合成使用新音色。</div><h3>我的音色</h3>${state.voices.map(v=>`<div class="vc-panel"><div class="vc-row"><div style="flex:1"><h3>${E(v.name)}</h3><small>${E(v.description)}</small></div><button class="vc-preset-btn" data-act="trialvoice:${v.id}">${I('play')} 试听</button></div><div class="vc-row" style="margin-top:8px"><span></span>${B('选用','bind:'+v.id,true)}</div></div>`).join('')||'<div class="empty"><p>还没有自己的音色。</p></div>'}<h3 style="margin-top:22px">MiMo 预设</h3>${Bajiao.PRESETS.map(v=>`<div class="vc-preset-row"><div class="vc-preset-title">${I('volume-2')}${E(v)}</div><div style="display:flex;gap:8px"><button class="vc-preset-btn" data-act="preset:${E(v)}">${I('play')} 试听</button><button class="vc-btn secondary" data-act="bind:preset:${E(v)}">选用</button></div></div>`).join('')}`;break;
 case 'llm':case 'mimo':case 'voicepolicy':case 'productionmode':case 'productionpolicy':case 'importpolicy':case 'quality':case 'playbackpolicy':case 'readerpolicy':case 'storagepolicy':h=settingsUI.render(page);break;
 case 'settingshelp':h=settingsUI.help();break;
 case 'about':h=settingsUI.about();break;
-case 'make':h=top('批量制作')+`<h1 class="vc-title">制作 ${selected.length} 个章节</h1><div class="vc-panel"><h3>${E(book().name)}</h3><p class="vc-sub">${book().chapters.filter(c=>selected.includes(c.id)).slice(0,3).map(c=>E(c.title)).join('、')}${selected.length>3?' 等 '+selected.length+' 章':''}</p>${selected.length>3?`<details><summary>查看全部所选章节</summary><p class="vc-sub">${book().chapters.filter(c=>selected.includes(c.id)).map(c=>E(c.title)).join('、')}</p></details>`:''}</div>${menu('clapperboard','制作模式',state.settings.promptMode==='director'?'导演模式 · 角色演绎更丰富（默认）':'快速模式 · 更省 Token、制作更快','go:productionmode')}${menu('brain-circuit','语言模型',E(state.settings.llmModel),'go:llm')}${menu('audio-lines','MiMo TTS','预设 / 参考音频克隆自动选择','go:mimo')}${(()=>{const pendRoles=book().characters.filter(r=>r.name!=='旁白'&&r.name!=='广告'&&!r.voice).length;return (state.settings.voiceAdoptionMode==='review'&&pendRoles)?`<div class="vc-note warn">有 ${pendRoles} 个角色音色待确认，先去角色页确认后再制作，未分配音色的角色将等待确认。<br>${L('去角色与音色确认 →','go:roles')}</div>`:'';})()}${menu('workflow','音色分配',state.settings.voiceAdoptionMode==='auto'?'匹配与设计的音色自动采用':'匹配与设计的音色先确认','go:voicepolicy')}${menu('wifi','网络与并发',(state.settings.wifiOnlyProduction?'仅 Wi-Fi':'不限网络')+' · 同时制作 '+state.settings.taskParallel+' 章','go:productionpolicy')}${menu('refresh-cw','失败与重试','LLM '+state.settings.llmRetries+' 次 · TTS '+state.settings.ttsRetries+' 次','go:quality')}<button class="vc-btn full vc-bottom" data-act="enqueue">加入队列并开始制作</button><p class="footer-note">制作使用前台服务在后台继续，系统通知显示进度。你可以主动暂停；被系统终止后可从保存片段继续。</p>`;break;
+case 'make':h=top('批量制作')+`<h1 class="vc-title">制作 ${selected.length} 个章节</h1><div class="vc-panel"><h3>${E(book().name)}</h3><p class="vc-sub">${book().chapters.filter(c=>selected.includes(c.id)).slice(0,3).map(c=>E(c.title)).join('、')}${selected.length>3?' 等 '+selected.length+' 章':''}</p>${selected.length>3?`<details><summary>查看全部所选章节</summary><p class="vc-sub">${book().chapters.filter(c=>selected.includes(c.id)).map(c=>E(c.title)).join('、')}</p></details>`:''}</div>${menu('clapperboard','制作模式',state.settings.promptMode==='director'?'导演模式 · 角色演绎更丰富（默认）':'快速模式 · 更省 Token、制作更快','go:productionmode')}${menu('brain-circuit','语言模型',E(state.settings.llmModel),'go:llm')}${menu('audio-lines','语音引擎',E(currentTtsName())+(state.settings.ttsProvider&&state.settings.ttsProvider!=='mimo'?' · '+E(state.settings.ttsModel||''):' · 预设 / 参考音频克隆自动选择'),'go:mimo')}${(()=>{const pendRoles=book().characters.filter(r=>r.name!=='旁白'&&r.name!=='广告'&&!r.voice).length;return (state.settings.voiceAdoptionMode==='review'&&pendRoles)?`<div class="vc-note warn">有 ${pendRoles} 个角色音色待确认，先去角色页确认后再制作，未分配音色的角色将等待确认。<br>${L('去角色与音色确认 →','go:roles')}</div>`:'';})()}${menu('workflow','音色分配',state.settings.voiceAdoptionMode==='auto'?'匹配与设计的音色自动采用':'匹配与设计的音色先确认','go:voicepolicy')}${menu('wifi','网络与并发',(state.settings.wifiOnlyProduction?'仅 Wi-Fi':'不限网络')+' · 同时制作 '+state.settings.taskParallel+' 章','go:productionpolicy')}${menu('refresh-cw','失败与重试','LLM '+state.settings.llmRetries+' 次 · TTS '+state.settings.ttsRetries+' 次','go:quality')}<button class="vc-btn full vc-bottom" data-act="enqueue">加入队列并开始制作</button><p class="footer-note">制作使用前台服务在后台继续，系统通知显示进度。你可以主动暂停；被系统终止后可从保存片段继续。</p>`;break;
 case 'tasks':{const isMaking=t=>['running','queued','waiting','paused','failed'].includes(t.status);const isFinished=t=>['done','cancelled'].includes(t.status);const isActive=t=>['running','queued','paused'].includes(t.status);const isAttention=t=>t.status==='waiting';const hasProducing=state.tasks.some(t=>['queued','running'].includes(t.status)&&!t.pauseRequested);const hasPausedTasks=state.tasks.some(t=>['paused','failed'].includes(t.status)||t.status==='running'&&t.pauseRequested);const ord=(a,b)=>engine.queueOrder(a,b);const makingList=state.tasks.filter(isMaking).sort(ord);const finishedList=state.tasks.filter(isFinished).sort((a,b)=>(b.created||0)-(a.created||0));const activeList=state.tasks.filter(isActive).sort(ord);const attentionList=state.tasks.filter(isAttention).sort(ord);const failedList=state.tasks.filter(t=>t.status==='failed').sort(ord);const cardHeader=(t,draggable=false)=>`<div class="vc-row vc-task-card-header">${draggable?`<button type="button" class="vc-task-drag" data-task-drag="${E(t.id)}" aria-label="拖动调整制作优先级">${I('grip-vertical')}</button>`:''}${T(t.retryWaiting||t.requestRetryCount&&!t.pauseRequested?'自动重试':t.networkWaiting?'等待网络':status(t.status),['failed','waiting'].includes(t.status)?'warn':t.status==='running'?'running':'')}${isFinished(t)?L(I('x')+'清除','removetask:'+t.id):`<small role="status" data-task-retry>${E(Bajiao.taskRetryMessage(t)||t.phase||'')}</small>`}</div>`;const card=t=>{const missingData=isMissingData(t.message);let b=null,c=null;try{b=engine.book(t.bookId);c=engine.chapter(t.bookId,t.chapterId);}catch(e){b=null;c=null;}const { done, total, pct } = taskProductionMetrics(t, c);if(!b||!c){return `<div class="vc-panel">${cardHeader(t)}<h3 style="margin-top:14px">关联内容已移除</h3><p>该任务对应的书籍或章节已不存在，可安全移除此条记录，不影响其他任务。</p><div class="vc-meter"><span style="width:${pct}%"></span></div><p class="vc-sub">${t.skipped?'全部跳过 '+t.skipped+' 段，未生成音频':done+' / '+(total||'—')+' 句'}${missingData?'<br><small>可恢复本章，其他章节和音频会保留</small>':''}</p>${t.message?'<div class="vc-sub vc-task-error" role="status">'+errorMarkup(t.error||t.message)+'</div>':''}${isFinished(t)?'':`<div class="vc-row"><span></span>${L(I('x')+'清除','removetask:'+t.id)}</div>`}</div>`;}let acts='';const pendOrder=!['done','cancelled'].includes(t.status);if(pendOrder){const sibs=engine.pendingOrder();const si=sibs.findIndex(o=>o.id===t.id);if(si>0)acts+=`<button class="vc-link" data-act="tasktop:${t.id}" aria-label="优先级置顶" title="置顶">${I('chevrons-up')}</button>`;}
 if(t.status==='waiting')acts+=L('去标注页确认','task:'+t.id);else if(missingData&&(t.status==='paused'||t.status==='failed')){acts+=L('恢复本章','recovertask:'+t.id)+L('移除任务','removetask:'+t.id);}else if(['paused','failed'].includes(t.status)){acts+=L('处理标注','task:'+t.id);acts+=L('继续 / 重试','resume:'+t.id);}else if(t.status==='running')acts+=t.resumeRequested?T('正在接续'):t.pauseRequested?L('继续','resume:'+t.id):L('暂停','pause:'+t.id);else if(t.status==='queued')acts+=L(t.retryWaiting?'立即重试':'优先开始','resume:'+t.id)+L('暂停','pause:'+t.id);else if(t.status==='done'){let canListen=false;try{canListen=!!engine.chapter(t.bookId,t.chapterId).audio;}catch(e){}if(canListen)acts+=`<button class="vc-btn primary" data-act="listentask:${t.id}">开始听书</button>`+L(I('download')+'导出 WAV','exportchapter:'+t.bookId+':'+t.chapterId);acts+=L('重新制作','remake:'+t.id);}else if(t.status==='cancelled')acts+=L('重新制作','remake:'+t.id);if(!['done','cancelled'].includes(t.status))acts+=L(I('x')+'取消','cancel:'+t.id);return `<div class="vc-panel vc-card-clickable vc-task-card" data-task-id="${E(t.id)}" data-act="task:${t.id}">${cardHeader(t,taskTab==='active'&&pendOrder)}<h3 class="vc-task-title">${E(c.title)}</h3><p class="vc-task-book">${E(b.name)}</p><div class="vc-meter"><span style="width:${pct}%"></span></div><p class="vc-sub">${t.skipped?'全部跳过 '+t.skipped+' 段，未生成音频':done+' / '+(total||'—')+' 句'}${missingData?'<br><small>可恢复本章，其他章节和音频会保留</small>':''}</p>${t.message?'<div class="vc-sub vc-task-error" role="status">'+errorMarkup(t.error||t.message)+'</div>':''}<div class="vc-task-card-actions">${acts}</div></div>`;};
 const tabBtn=(id,label,n)=>`<button class="${taskTab===id?'active':''}" data-act="tasktab:${id}">${label} · ${n}</button>`;
@@ -1325,6 +1455,17 @@ function queueEta(task){
  const minutes=Math.ceil(ahead/rate/60);
  return minutes<=1?'即将开始':minutes>120?'预计 2 小时以上':'预计约 '+minutes+' 分钟后开始';
 }
+function seekStepIcon(dir){
+ const back=dir==='back';
+ const arc=back?'M13.6 6.0 A9.2 9.2 0 1 1 5.66 11.31':'M14.4 6.0 A9.2 9.2 0 1 0 22.34 11.31';
+ const arrow=back?'M16.1 3.1 L12.9 6.0 L16.1 8.9':'M11.9 3.1 L15.1 6.0 L11.9 8.9';
+ return '<svg class="vc-seek-svg" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  +'<path d="'+arc+'"/>'
+  +'<path d="'+arrow+'"/>'
+  +'<path class="vc-seek-num" d="M9.9 13.5 L11.5 12.2 V18.8"/>'
+  +'<path class="vc-seek-num" d="M17.7 12.2 H14.5 L14.3 15.1 C14.7 14.7 15.3 14.5 16.0 14.5 C17.2 14.5 18.0 15.3 18.0 16.6 C18.0 17.9 17.1 18.8 15.8 18.8 C14.9 18.8 14.2 18.4 13.9 17.8"/>'
+  +'</svg>';
+}
 function progressRing(pct,size=18){const r=7,len=2*Math.PI*r,on=(len*Math.max(0,Math.min(100,pct))/100).toFixed(1);return '<svg class="vc-ring" width="'+size+'" height="'+size+'" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2.4"/><circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="'+on+' '+len.toFixed(1)+'" transform="rotate(-90 9 9)"/></svg>';}
 function nextChapterBrief(s){if(!s)return '';return {ready:'下一章已就绪',running:'下一章 '+s.pct+'%',queued:'下一章排队',waiting:'下一章待确认',failed:'下一章失败',paused:'下一章已暂停'}[s.kind]||'';}
 // One line above the seek bar; it opens the 接下来 sheet. Attention first, then this chapter, then the next.
@@ -1436,16 +1577,32 @@ async function playStreamSeg(bid,cid,segIdx,offsetMs=0,options={}){
   const mediaProgress=streamMediaProgress(c,seg.id);
   streamState={bid,cid,segId:seg.id,posBefore:doneBefore,audioId:seg.audio,mediaSignature:JSON.stringify(mediaProgress)};
   const idx=b.chapters.indexOf(c);
-  playbackRevision++;lastSeekTime=0;miniPlayingState={id:seg.audio,position,playing:false};
-  if(page==='listen'&&bookId===bid&&chapterId===cid){render();syncDisplayedPlayback(miniPlayingState,true);}
-  await device.call('play',{bookId:bid,chapterId:cid,segmentId:seg.id,positionBase:doneBefore,...mediaProgress,previousAudio:options.previousAudio||'',pauseMs:options.pauseMs||0,id:seg.audio,title:c.title,bookTitle:b.name,artist:(b.author?b.author+' 著 · ':'')+'边做边听 · 芭蕉',duration:Math.round((seg.durMs||0)),position,startPaused:!playing,speed:engine?.state?.settings?.playbackSpeed||1.0,hasPrev:!!b.chapters[idx-1]?.audio,hasNext:false,coverPath:b.cover||''});
+  playbackRevision++;lastSeekTime=0;
+  playingId=seg.audio;playingBookId=bid;playingChapterId=cid;
+  miniPlayingState={id:seg.audio,position,playing};
+  pendingPlay=playing?{audioId:seg.audio,until:Date.now()+1500}:null;
+  const smoothFollow=!!options.continueSession&&!options.startPaused;
+  if(page==='listen'&&bookId===bid&&chapterId===cid){render();syncDisplayedPlayback(miniPlayingState,!smoothFollow);}
+  playbackTransitioning++;
+  try{
+    await device.call('play',{bookId:bid,chapterId:cid,segmentId:seg.id,positionBase:doneBefore,...mediaProgress,previousAudio:options.previousAudio||'',pauseMs:options.pauseMs||0,id:seg.audio,title:c.title,bookTitle:b.name,artist:(b.author?b.author+' 著 · ':'')+'边做边听 · 芭蕉',duration:Math.round((seg.durMs||0)),position,startPaused:!playing,speed:engine?.state?.settings?.playbackSpeed||1.0,hasPrev:!!b.chapters[idx-1]?.audio,hasNext:false,coverPath:b.cover||''});
+  }catch(err){
+    if(playingId===seg.audio){
+      pendingPlay=null;miniPlayingState={id:seg.audio,position,playing:false};
+      if(page==='listen'&&bookId===bid&&chapterId===cid)syncDisplayedPlayback(miniPlayingState,true);
+    }
+    throw err;
+  }finally{
+    playbackTransitioning=Math.max(0,playbackTransitioning-1);
+    playbackRevision++;
+  }
   session.waitingForProduction=false;
   playingId=seg.audio;playingBookId=bid;playingChapterId=cid;
   if(playing)playbackPrompts?.warm(bid,['waiting',...(idx===b.chapters.length-1?['finished']:[])]);
   engine?.updatePlaybackProgress(bid,cid,doneBefore+position,0,false,{audioId:seg.audio,segmentId:seg.id,offsetMs:position}).catch(()=>{});
   miniPlayingState={id:seg.audio,position,playing};
   if(position>0){lastSeekPos=position;lastSeekTime=Date.now();}
-  if(page==='listen'&&bookId===bid&&chapterId===cid)syncDisplayedPlayback(miniPlayingState,true);
+  if(page==='listen'&&bookId===bid&&chapterId===cid)syncDisplayedPlayback(miniPlayingState,!smoothFollow);
   if(playing)checkAutoProduceUpcoming(bid,cid).catch(()=>{});
 }
 async function advanceStream(){
@@ -1456,7 +1613,7 @@ async function advanceStream(){
   if(!b||!c){streamState=null;return false;}
   const prefix=streamPrefix(c);
   const curIdx=prefix.findIndex(s=>s.id===streamState.segId);
-  if(curIdx<0){streamState=null;render();return false;} // 当前句被改/重制：停播等用户操作
+  if(curIdx<0){const finishedAudio=streamState.audioId;streamState=null;pendingPlay=null;device.call('playback',{op:'finish',expectedAudioId:finishedAudio}).catch(()=>{});render();return false;} // 当前句被改/重制：停播等用户操作
   if(curIdx+1<prefix.length){await playStreamSeg(bid,cid,curIdx+1,0,{continueSession:true,previousAudio:prefix[curIdx].audio,pauseMs:Bajiao.segmentPauseAfter(prefix[curIdx].text)});return true;}
   const task=playbackProductionTask(bid,cid);
   if(task&&['running','queued'].includes(task.status)||prefix.length<(c.segments||[]).filter(s=>(s.text||'').trim()&&!s.skip&&!s.isAd&&s.speaker!=='广告'&&s.audio!=='skip').length){
@@ -1491,24 +1648,38 @@ async function playCurrentChapter(bid=bookId,cid=chapterId,resumePos=null,option
   if(!c?.audio){if(streamPrefix(c).length){if(!options.continueSession){chapterId=cid;page='listen';render();}await resumeStreamChapter(bid,cid,resumePos,{...options,continueSession:true});return;}return;}
   const idx=b.chapters.indexOf(c),roleCount=b.characters.length;
   const pos = resumePos !== null ? resumePos : engine.playbackResumePosition(c);
-  playbackRevision++;lastSeekTime=0;syncDisplayedPlayback({id:c.audio,position:pos,playing:false},true);
-  await device.call('play',{
-    bookId:bid,chapterId:cid,
-    id: c.audio,
-    title: c.title,
-    bookTitle: b.name,
-    artist: (b.author?b.author+' 著 · ':'')+(roleCount+'角色全景演绎')+' · 芭蕉',
-    duration: Math.round((c.duration||0)*1000),
-    position: pos,
-    startPaused:!!options.startPaused,
-    speed: engine?.state?.settings?.playbackSpeed || 1.0,
-    hasPrev: !!(b.chapters[idx-1]&&playablePrefix(b.chapters[idx-1]).length),
-    hasNext: !!(b.chapters[idx+1]&&playablePrefix(b.chapters[idx+1]).length),
-    coverPath: b.cover||''
-  });
+  const playing=!options.startPaused;
+  playbackRevision++;lastSeekTime=0;
+  playingId=c.audio;playingBookId=bid;playingChapterId=cid;
+  miniPlayingState={id:c.audio,position:pos,playing};
+  pendingPlay=playing?{audioId:c.audio,until:Date.now()+1500}:null;
+  syncDisplayedPlayback(miniPlayingState,true);
+  playbackTransitioning++;
+  try{
+    await device.call('play',{
+      bookId:bid,chapterId:cid,
+      id: c.audio,
+      title: c.title,
+      bookTitle: b.name,
+      artist: (b.author?b.author+' 著 · ':'')+(roleCount+'角色全景演绎')+' · 芭蕉',
+      duration: Math.round((c.duration||0)*1000),
+      position: pos,
+      startPaused:!!options.startPaused,
+      speed: engine?.state?.settings?.playbackSpeed || 1.0,
+      hasPrev: !!(b.chapters[idx-1]&&playablePrefix(b.chapters[idx-1]).length),
+      hasNext: !!(b.chapters[idx+1]&&playablePrefix(b.chapters[idx+1]).length),
+      coverPath: b.cover||''
+    });
+  }catch(err){
+    if(playingId===c.audio){pendingPlay=null;miniPlayingState={id:c.audio,position:pos,playing:false};syncDisplayedPlayback(miniPlayingState,true);}
+    throw err;
+  }finally{
+    playbackTransitioning=Math.max(0,playbackTransitioning-1);
+    playbackRevision++;
+  }
   session.waitingForProduction=false;
   playingId=c.audio;playingBookId=bid;playingChapterId=cid;
-  lastSeekTime=0;miniPlayingState={id:c.audio,position:pos,playing:!options.startPaused};syncDisplayedPlayback(miniPlayingState,true);
+  lastSeekTime=0;miniPlayingState={id:c.audio,position:pos,playing};syncDisplayedPlayback(miniPlayingState,true);
   if(!options.startPaused)playbackPrompts?.warm(bid,idx===b.chapters.length-1?['finished']:playablePrefix(b.chapters[idx+1]).length?[]:['waiting']);
   if(!options.startPaused)checkAutoProduceUpcoming(bid, cid).catch(()=>{});
 }
@@ -1524,7 +1695,14 @@ function playbackIsActive(p){
   }
   return !!p?.playing;
 }
+function chapterPlaybackActive(b,c,p){
+  if(!b||!c||!p)return false;
+  const streamActive=!!(streamState&&p.id===streamState.audioId&&streamState.bid===b.id&&streamState.cid===c.id);
+  const active=(!!c.audio&&p.id===c.audio)||streamActive;
+  return active&&playbackIsActive(p);
+}
 function setProductionWaitPaused(paused){
+  if(paused)pendingPlay=null;
   const clearSlowNotice=!paused&&productionPlaybackSession.stoppedForSlowProduction;
   if(!paused&&productionPlaybackSession.paused)startPlaybackSession();
   productionPlaybackSession.paused=paused;
@@ -1533,6 +1711,7 @@ function setProductionWaitPaused(paused){
   if(clearSlowNotice)render();
 }
 async function togglePlayback(p){
+  pendingPlay=null;
   const paused=playbackIsActive(p);
   if(p.id===playingId)setProductionWaitPaused(paused);
   await device.call('playback',{op:paused?'pause':'resume'});
@@ -1542,9 +1721,8 @@ async function togglePlayback(p){
 }
 function syncDisplayedPlayback(p,forceFollow=false){
   if(page!=='listen')return;
-  if(forceFollow)lastActiveStart='';
   const syncKey=bookId+':'+chapterId;
-  if(syncKey!==window.__syncListenKey){window.__syncListenKey=syncKey;lastActiveStart='';listenUserHoldUntil=0;}
+  if(syncKey!==window.__syncListenKey){window.__syncListenKey=syncKey;lastActiveStart='';listenUserHoldUntil=0;listenProgScrollUntil=0;}
   let pos = p.position || 0;
   if (lastSeekTime && Date.now() - lastSeekTime < 1500) {
     const expected=lastSeekPos+(p.playing?(Date.now()-lastSeekTime)*(engine?.state?.settings?.playbackSpeed||1):0);
@@ -1585,7 +1763,7 @@ function syncDisplayedPlayback(p,forceFollow=false){
   const panel = document.getElementById('transcriptPanel');
   if (panel) {
     const space=Math.max(0,Math.floor(panel.clientHeight/2)-30)+'px';
-    if(panel.style.paddingTop!==space){listenProgScrollUntil=Date.now()+800;panel.style.paddingTop=space;panel.style.paddingBottom=space;}
+    if(panel.style.paddingTop!==space){listenProgScrollUntil=Date.now()+120;panel.style.paddingTop=space;panel.style.paddingBottom=space;transcriptLayoutVersion++;}
     const lines = Array.from(panel.querySelectorAll('.vc-transcript-line'));
     const holding=Date.now()<listenUserHoldUntil;
     let best = null;
@@ -1610,27 +1788,34 @@ function syncDisplayedPlayback(p,forceFollow=false){
     }
     if(holding)best=lines.find(line=>line.classList.contains('active'))||null;
     else for(const line of lines){const selected=line===best;if(line.classList.contains('active')!==selected)line.classList.toggle('active',selected);}
+    const prevKey = String(lastActiveStart || '');
     const key = best ? (streamActive?'segment:'+streamState.segId:'time:'+best.dataset.start) : '';
     const nowMs = Date.now();
-    const centerBest = () => {
+    const centerBest = (instant = false) => {
       try {
         const pr = panel.getBoundingClientRect(), br = best.getBoundingClientRect();
-        const want = panel.scrollTop + (br.top - pr.top) - (panel.clientHeight / 2) + (br.height / 2);
-        if (Math.abs(want - panel.scrollTop) > 2) {
-          listenProgScrollUntil = Date.now() + 800;
-          panel.scrollTop = want;
+        const want = Math.max(0, panel.scrollTop + (br.top - pr.top) - (panel.clientHeight / 2) + (br.height / 2));
+        const dist = Math.abs(want - panel.scrollTop);
+        if (dist > 2) {
+          const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+          const smooth = !instant && !reduced && dist <= Math.max(480, panel.clientHeight * 1.6) && typeof panel.scrollTo === 'function';
+          listenProgScrollUntil = Date.now() + (smooth ? 550 : 120);
+          if (smooth) panel.scrollTo({ top: want, behavior: 'smooth' });
+          else panel.scrollTop = want;
         }
       } catch (e2) {}
     };
-    if (best && key !== String(lastActiveStart)) {
+    const isFirstPlacement = !prevKey || !panel._cursorTarget;
+    syncTranscriptCursor(panel, best, isFirstPlacement);
+    if (best && (key !== prevKey || forceFollow)) {
       lastActiveStart = key;
-      if (nowMs >= listenUserHoldUntil) centerBest();
-    } else if (best && nowMs >= listenUserHoldUntil) {
+      if (nowMs >= listenUserHoldUntil) centerBest(isFirstPlacement);
+    } else if (best && nowMs >= listenUserHoldUntil && nowMs >= listenProgScrollUntil) {
       // 同一行但位置偏离正中（用户滑走后hold过期）：拉回正中
       try {
         const pr = panel.getBoundingClientRect(), br = best.getBoundingClientRect();
         const off = (br.top - pr.top) - (panel.clientHeight / 2) + (br.height / 2);
-        if (Math.abs(off) > 4) centerBest();
+        if (Math.abs(off) > 4) centerBest(false);
       } catch (e2) {}
     } else if (!best) {
       lastActiveStart = '';
@@ -1732,7 +1917,8 @@ window.onNativePlaybackAction=async(act,val,sourceAudioId)=>{
       }
       if(waitingForNextChapterId)return;
       const session=productionPlaybackSession;
-      if(streamState){const wasStream=streamState;try{if(await advanceStream())return;}catch(e){toast(e.message||'流播失败');return;}const completed=engine?.state.books.find(b=>b.id===wasStream.bid)?.chapters.find(c=>c.id===wasStream.cid);val=(completed?.duration||0)*1000;}
+      let finishedStreamAudio='';
+      if(streamState){const wasStream=streamState;finishedStreamAudio=wasStream.audioId||'';try{if(await advanceStream())return;}catch(e){toast(e.message||'流播失败');return;}const completed=engine?.state.books.find(b=>b.id===wasStream.bid)?.chapters.find(c=>c.id===wasStream.cid);val=(completed?.duration||0)*1000;}
       if(!playingBookId)await restorePlayingChapter();
       const b=engine?.state.books.find(b=>b.id===playingBookId);
       const c=b?.chapters.find(c=>c.id===playingChapterId);
@@ -1771,10 +1957,14 @@ window.onNativePlaybackAction=async(act,val,sourceAudioId)=>{
             await waitForProduction('正在为你自动制作下一章，请稍候…',b.id,c.id);
             await engine.enqueue(b.id, nextCh.id,{source:'auto'});
           } else {
+            pendingPlay=null;
+            if(finishedStreamAudio)device.call('playback',{op:'finish',expectedAudioId:finishedStreamAudio}).catch(()=>{});
             toast("下一章尚未制作");
           }
         }
       }else if(b&&c&&chIdx===b.chapters.length-1){
+        pendingPlay=null;
+        if(finishedStreamAudio)device.call('playback',{op:'finish',expectedAudioId:finishedStreamAudio}).catch(()=>{});
         playbackPrompts?.schedule('finished',b.id,c.id,playingId);
       }
       return;
@@ -1916,7 +2106,7 @@ if(a==='closebatchmodal'){
   render();return;
 }
 if(a==='executebatchmodal'){
-  if(!configured.llmConfigured||!configured.ttsConfigured){batchModalBookId=null;toast('请先配置语言模型和 MiMo 密钥');go('models');return;}
+  if(!configured.llmConfigured||!configured.ttsConfigured){batchModalBookId=null;toast('请先配置语言模型和语音引擎密钥');go('models');return;}
   const sVal = (parseInt(value('batchStartCh') || '1', 10) || 1) - 1;
   const eVal = (parseInt(value('batchEndCh') || '1', 10) || 1) - 1;
   batchModalBookId = null;
@@ -1941,15 +2131,20 @@ if(a==='shelfdeletebooks'){if(!shelfSelected.length)return;deleteConfirmShelf=[.
 if(a==='closeshelfdelete'){deleteConfirmShelf=null;render();return;}
 if(a==='executeshelfdelete'){if(deleteConfirmShelf?.length){const ids=[...deleteConfirmShelf];for(const bid of ids){try{await engine.deleteBook(bid);}catch(e){}}deleteConfirmShelf=null;shelfSelected=[];shelfMulti=false;if(ids.includes(bookId)){bookId=null;chapterId=null;}try{storageStats=await device.call('audioStats');}catch(e){}toast('已删除 '+ids.length+' 本书');if(page!=='shelf')go('shelf');else render();}return;}
 if(a==='book'){if(shelfMulti){const scroll=window.scrollY;shelfSelected=shelfSelected.includes(x)?shelfSelected.filter(id=>id!==x):[...shelfSelected,x];render();window.scrollTo(0,scroll);requestAnimationFrame(()=>Array.from(document.querySelectorAll('.vc-book-select')).find(el=>el.dataset.act==='book:'+x)?.focus({preventScroll:true}));return;}shelfMulti=false;shelfSelected=[];bookId=x;chapterId=book().chapters[0].id;multi=false;selected=[];chapterPage=0;episodeModalOpen=false;go('detail');return;}
-if(a==='producechapter'){const c=book()?.chapters?.find(ch=>ch.id===x);if(!c)return;const existing=chapterTask(bookId,x);if(isChapterProducing(existing)){chapterId=x;unmadeChoiceChapterId=x;render();return;}if(existing){toast('本章已有制作任务，请在制作页处理');return;}if(c.audio&&!c.audioStale){toast('本章已有音频，可以直接播放');return;}if(!configured.llmConfigured||!configured.ttsConfigured){toast('请先配置语言模型和 MiMo 密钥');go('models');return;}engine.enqueue(bookId,[x]).catch(e=>toast(e.message));toast('已加入制作任务');render();return;}
+if(a==='producechapter'){const c=book()?.chapters?.find(ch=>ch.id===x);if(!c)return;const existing=chapterTask(bookId,x);if(isChapterProducing(existing)){chapterId=x;unmadeChoiceChapterId=x;render();return;}if(existing){toast('本章已有制作任务，请在制作页处理');return;}if(c.audio&&!c.audioStale){toast('本章已有音频，可以直接播放');return;}if(!configured.llmConfigured||!configured.ttsConfigured){toast('请先配置语言模型和语音引擎密钥');go('models');return;}engine.enqueue(bookId,[x]).catch(e=>toast(e.message));toast('已加入制作任务');render();return;}
 if(a==='read'){chapterId=x;const c=book()?.chapters?.find(ch=>ch.id===x);if(isChapterProducing(chapterTask(bookId,x))||c&&!c.audio&&!(c.unloaded?((c.segmentCount||0)>0):((c.segments||[]).length>0))){unmadeChoiceChapterId=x;render();return;}go(getChapterTarget(c));return;}
 if(a==='closeunmade'){unmadeChoiceChapterId=null;render();return;}
 if(a==='readraw'){const cid=unmadeChoiceChapterId||x;chapterId=cid;go('raw');return;}
 if(a==='makechapter'){const cid=unmadeChoiceChapterId||x;if(isChapterProducing(chapterTask(bookId,cid))){unmadeChoiceChapterId=cid;render();return;}unmadeChoiceChapterId=null;chapterId=cid;selected=[cid];go('make');return;}
-if(a==='makeandlisten'){const cid=unmadeChoiceChapterId||x,existing=chapterTask(bookId,cid),c=book()?.chapters?.find(ch=>ch.id===cid);if(!c)return;const needsStart=!isChapterProducing(existing)&&(!c.audio||c.audioStale);if(needsStart&&(!configured.llmConfigured||!configured.ttsConfigured)){toast('请先配置语言模型和 MiMo 密钥');go('models');return;}chapterId=cid;if(needsStart){const job=existing?engine.resume(existing.id):engine.enqueue(bookId,[cid]);job.catch(e=>toast(e.message));}toast(needsStart?'已开始制作，边做边听':'已进入边做边听');taskTab='active';go('listen');return;}
+if(a==='makeandlisten'){const cid=unmadeChoiceChapterId||x,existing=chapterTask(bookId,cid),c=book()?.chapters?.find(ch=>ch.id===cid);if(!c)return;const needsStart=!isChapterProducing(existing)&&(!c.audio||c.audioStale);if(needsStart&&(!configured.llmConfigured||!configured.ttsConfigured)){toast('请先配置语言模型和语音引擎密钥');go('models');return;}chapterId=cid;if(needsStart){const job=existing?engine.resume(existing.id):engine.enqueue(bookId,[cid]);job.catch(e=>toast(e.message));}toast(needsStart?'已开始制作，边做边听':'已进入边做边听');taskTab='active';go('listen');return;}
 if(a==='confirm'){chapterId=x;pendingSeg=null;await busy(async()=>{await engine.prepareAnnotations(bookId,x);pendingSeg=readingIssues()[0]?.id??null;go('annotated');},'定位待处理句子…');return;}
 if(a==='tasktab'){taskTab=x;render();return;}
 if(a==='gotasksactive'){playerCatalogOpen=false;taskTab='active';go('tasks');return;}
+if(a==='rolescope'){roleScope=x==='chapter'?'chapter':'book';expandedRole=null;render();return;}
+if(a==='rolefilter'){roleFilter=x||'all';render();return;}
+if(a==='clearrolesearch'){roleSearch='';const inp=document.getElementById('roleSearch');if(inp)inp.value='';render();document.getElementById('roleSearch')?.focus({preventScroll:true});return;}
+if(a==='resetrolefilters'){roleFilter='all';roleSearch='';const inp=document.getElementById('roleSearch');if(inp)inp.value='';render();return;}
+if(a==='togglerole'){expandedRole=expandedRole===x?null:x;render();return;}
 if(a==='mergeroles'){const b=book();const m=(b.mergeSuggestions||[])[Number(x)];if(m){await engine.mergeRoles(b.id,m.to,m.from);toast('已合并「'+m.from+'」→「'+m.to+'」，音色共用');}go('roles');return;}
 if(a==='ignoremerge'){const b=book();const m=(b.mergeSuggestions||[]).splice(Number(x),1)[0];if(m){b.mergeDismissed=b.mergeDismissed||[];b.mergeDismissed.push(m.from+'→'+m.to);}await engine.persist();go('roles');return;}
 if(a==='ignorerole'){const b=book();const ch=b.characters.find(r=>r.name===x);if(ch){const reuse=engine.autoVoiceFor(bookId,x);if(reuse){ch.voice=reuse;ch.candidate=null;ch.reason='性别年龄与声音特征相近，自动复用已有音色';await engine.persist();toast('角色「'+ch.name+'」已自动复用已有音色');}else{ch.autoDesign=true;await engine.persist();toast('角色「'+ch.name+'」稍后后台自动设计');}engine.resumeWaiting(bookId).catch(e=>toast(e.message));}taskTab='active';go('tasks');return;}
@@ -2030,7 +2225,7 @@ if(a==='fillroleprofiles'){loadRoleProfiles(true);return;}
 if(a==='refreshroleappearances'){loadRoleAppearances(true);return;}
 if(a==='analyze'){await busy(()=>engine.analyze(bookId,chapterId),'正在实际调用语言模型，识别角色…');return;}
 if(a==='makeone'){selected=[chapterId];go('make');return;}
-if(a==='enqueue'){if(!configured.llmConfigured||!configured.ttsConfigured){toast('请先配置语言模型和 MiMo 密钥');go('models');return;}const ids=[...selected];go('tasks');engine.enqueue(bookId,ids).catch(e=>toast(e.message));return;}
+if(a==='enqueue'){if(!configured.llmConfigured||!configured.ttsConfigured){toast('请先配置语言模型和语音引擎密钥');go('models');return;}const ids=[...selected];go('tasks');engine.enqueue(bookId,ids).catch(e=>toast(e.message));return;}
 if(a==='task'||a==='taskroles'){const t=engine.state.tasks.find(t=>t.id===x);if(!t){toast('任务不存在');return;}window.currentTask=t.id;bookId=t.bookId;chapterId=t.chapterId;pendingSeg=null;window.fromTasks=true;const cc=book().chapters.find(ch=>ch.id===t.chapterId);if(a==='task'){const prepared=await busy(()=>engine.prepareAnnotations(bookId,t.chapterId),'读取标注…');if(!prepared)return;pendingSeg=readingIssues()[0]?.id??null;go('annotated');window.fromTasks=true;}else{if(cc&&cc.unloaded)await busy(()=>engine.ensureChapter(bookId,t.chapterId),'读取章节…');go('roles');}return;}
 if(a==='pause'){await engine.pause(x);toast('将在当前请求完成后暂停');return;}
 if(a==='tasktop'){await engine.moveTask(x,'top');render();return;}
@@ -2059,7 +2254,7 @@ if(a==='choosevoice'){const r=book().characters.find(c=>c.name===roleName);if(!r
 
 if(a==='bind'){await busy(async()=>{await engine.bind(bookId,roleName,x);go('roles');},'保存音色绑定…');return;}
 if(a==='trial'){const text=value('trialText');const v=voice();await runAudition('trial',async()=>{const file=await engine.synthesize(text,v.id);v.tested=true;v.lastTrial=file.id;await engine.persist();return file;},'音色试音');return;}
-if(a==='preset'){await runAudition('preset:'+x,()=>engine.presetPreview(x),'MiMo · '+x);return;}
+if(a==='preset'){const fullId=x.startsWith('preset:')?x:BajiaoTtsAdapters.formatPresetId(engine.ttsAdapter().id,x);await runAudition('preset:'+fullId,()=>engine.presetPreview(fullId),currentTtsName()+' · '+BajiaoTtsAdapters.presetDisplayName(fullId));return;}
 if(a==='trialvoice'){const v=engine.state.voices.find(v=>v.id===x);if(!v){toast('音色不存在');return;}if(!v.sample){toast('该音色缺少参考样本，请重新导入或设计音色');return;}await startPreview(v.sample,'试听 · '+v.name);return;}
 if(a==='play'){const cardName=el.closest('.vc-voice-card')?.querySelector('h3')?.textContent;const v=engine.state.voices.find(v=>v.sample===x);const r=bookId?engine.state.books.find(b=>b.id===bookId)?.characters.find(r=>r.candidate?.sample===x):null;await startPreview(x,(cardName||v?.name||r?.name||'音频')+' · 试听');return;}
 if(a==='repacecur'){if(chapter().pacingVersion>=Bajiao.SEGMENT_PACING_VERSION){toast('本章已按当前规则优化停顿');return;}taskTab='active';engine.optimizePauses(bookId,chapterId).catch(e=>toast(e.message));toast('已开始优化句末停顿');go('tasks');return;}
@@ -2127,12 +2322,22 @@ window.addEventListener('scroll',event=>{try{
 }catch(e){}},{passive:true});
 let playbackPollBusy=false,lastPlaybackPollAt=0,lastProgressSavedAt=0;
 setInterval(async()=>{
-  if(playbackPollBusy||Date.now()-lastPlaybackPollAt<(['listen','raw','annotated'].includes(page)?90:950))return;
+  if(playbackPollBusy||playbackTransitioning>0||Date.now()-lastPlaybackPollAt<(['listen','raw','annotated'].includes(page)?90:950))return;
   playbackPollBusy=true;lastPlaybackPollAt=Date.now();
   try{
     const revision=playbackRevision;
-    const p=await device.call('playbackState');
+    let p=await device.call('playbackState');
     if(revision!==playbackRevision)return;
+    if(pendingPlay){
+      if(p?.id===pendingPlay.audioId){
+        if(p.playing||Date.now()>=pendingPlay.until)pendingPlay=null;
+        else p={...p,playing:true};
+      }else if(Date.now()<pendingPlay.until){
+        return;
+      }else{
+        pendingPlay=null;
+      }
+    }
     miniPlayingState=p;updatePreview(p);updateSleep(p);syncReadingPlayback(p);
     if(p?.playing&&Date.now()-lastProgressSavedAt>=1000){
       lastProgressSavedAt=Date.now();saveCurrentPlayback(p).catch(()=>{});

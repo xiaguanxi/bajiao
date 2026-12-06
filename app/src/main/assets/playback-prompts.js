@@ -5,7 +5,7 @@ class Controller{
  constructor({engine,call,canSynthesize=()=>true,isCurrent=()=>true}){this.engine=engine;this.call=call;this.canSynthesize=canSynthesize;this.isCurrent=isCurrent;this.jobs=new Map();this.failures=new Map();this.pending=null;this.sequence=0;}
  source(bid,kind){
   const b=this.engine.state.books.find(b=>b.id===bid);if(!b||!TEXT[kind])return null;
-  const role=b.characters.find(r=>r.name==='旁白'),voice=role?.voice||'preset:白桦',v=this.engine.state.voices.find(v=>v.id===voice);
+  const role=b.characters.find(r=>r.name==='旁白'),fallback=this.engine.defaultVoicesForCurrentTts?.().narrator||'preset:白桦',voice=role?.voice||fallback,v=this.engine.state.voices.find(v=>v.id===voice);
   return {b,voice,description:role?.description||v?.description||'',key:JSON.stringify([kind,TEXT[kind],voice,role?.description||v?.description||'',v?.sample||'',v?.format||''])};
  }
  async prepare(bid,kind){

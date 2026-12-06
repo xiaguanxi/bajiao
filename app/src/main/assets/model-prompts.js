@@ -35,11 +35,16 @@ ${bitPartRules}
 例：“黑衣人原来是沈砚”，name=沈砚、aliases=["黑衣人"]；无揭晓依据不合并。
 返回 {"characters":[{"name":"姓名","background":"原文支持的角色背景或空字符串","description":"稳定声线","aliases":[],"bitPart":false,"storyRole":"other","roleEvidence":""}],"lines":[{"id":0,"speaker":"姓名或旁白或未知角色","confidence":0.9}],"summary":"累积至本批的本章摘要，结合上批摘要更新，不仅概括本批"}。`;
 
-function annotation({text,characters,previous,summary,judged,batch,threshold,isolated,context,mode='director'}){
+function annotation({text,characters,previous,summary,judged,batch,threshold,isolated,context,windowed=false,mode='director'}){
  const rules=mode==='fast'?fastAnnotationRules:annotationRules;
- return rules+'\n无法确定时 speaker="未知角色"；置信度范围0到1，低于当前确认阈值 '+threshold+' 的判断需保留不确定性。'+
- (isolated?'\n本批原文上下文（仅供理解，不返回这些上下文的标注）：'+(context||batch).map(s=>s.text).join('\n'):'\n本章完整上下文：'+text)+
- '\n已有角色：'+JSON.stringify(characters)+'\n前文摘要：'+(isolated?'隔离重试':previous||'无')+'\n本章上批累积摘要：'+(isolated?'无':summary||'无')+
+ const prefix=rules+'\n无法确定时 speaker="未知角色"；置信度范围0到1，低于当前确认阈值 '+threshold+' 的判断需保留不确定性。\n前文摘要：'+(isolated?'隔离重试':previous||'无');
+ const roles='\n已有角色：'+JSON.stringify(characters);
+ const body=isolated
+  ?roles+'\n本批原文上下文（仅供理解，不返回这些上下文的标注）：'+(context||batch).map(s=>s.text).join('\n')
+  :windowed
+   ?roles+'\n本章当前窗口上下文（仅供理解，不返回窗口外片段的标注）：'+text
+   :'\n本章完整上下文：'+text+roles;
+ return prefix+body+'\n本章上批累积摘要：'+(isolated?'无':summary||'无')+
  '\n本章前文已判定：'+(isolated?'隔离重试':judged||'无')+'\n本批片段：'+JSON.stringify(batch);
 }
 function direction({batch,context}){

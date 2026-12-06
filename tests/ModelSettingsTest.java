@@ -45,6 +45,36 @@ public final class ModelSettingsTest {
         require(ModelSettings.configured(ModelSettings.credentials("llm",changed,new JSONObject().put("headers",headers),new JSONObject())));
         JSONObject discovery=new JSONObject(settings.toString()).put("llmModel","");require(ModelSettings.credentials("llm",discovery,new JSONObject(),existing,false).getString("llmKey").equals("old-key"));rejects(()->ModelSettings.credentials("llm",discovery,new JSONObject(),existing));
         JSONObject listPatch=new JSONObject().put("llmModels",new JSONArray().put("first").put("first")).put("llmProvider","other").put("llmProviderName","网关");JSONObject withModels=ModelSettings.apply("llm",previous,listPatch);require(withModels.getJSONArray("llmModels").toString().equals("[\"first\",\"model\"]"));require(ModelSettings.matches(withModels,listPatch)==false);
-        System.out.println("PASS ModelSettings: "+checks+" checks (temporary credentials, address binding, clear/replace, timeout bounds, patch isolation)");
+        // Per-provider isolated TTS credentials, headers, endpoints and redaction
+        JSONObject mmSettings=new JSONObject().put("ttsProvider","minimax").put("ttsProtocol","minimax_t2a").put("ttsBase","https://api.minimaxi.com/v1").put("ttsModel","speech-2.8-hd");
+        JSONObject withMm=ModelSettings.credentials("tts",mmSettings,new JSONObject().put("operation","replace").put("key","mm-secret-key"),existing);
+        require(withMm.getString("ttsKey").equals("tts-key"));
+        require(ModelSettings.ttsConfigured(withMm,"mimo"));
+        require(ModelSettings.ttsConfigured(withMm,"minimax"));
+        require(ModelSettings.requestHeaders(mmSettings,withMm,true).get("Authorization").equals("Bearer mm-secret-key"));
+        require(ModelSettings.requestHeaders(new JSONObject().put("ttsProvider","mimo"),withMm,true).get("Authorization").equals("Bearer tts-key"));
+        JSONObject clearedMm=ModelSettings.credentials("tts",mmSettings,new JSONObject().put("operation","clear"),withMm);
+        require(!ModelSettings.ttsConfigured(clearedMm,"minimax"));
+        require(ModelSettings.ttsConfigured(clearedMm,"mimo"));
+        JSONObject mmCustomHeaders=new JSONObject().put("headers",new JSONArray().put(new JSONObject().put("name","X-MM-Gateway").put("value","mm-gateway-secret")));
+        JSONObject withMmHeaders=ModelSettings.credentials("tts",mmSettings,mmCustomHeaders,withMm);
+        require(ModelSettings.requestHeaders(mmSettings,withMmHeaders,true).get("X-MM-Gateway").equals("mm-gateway-secret"));
+        require(ModelSettings.redact("leak mm-secret-key and mm-gateway-secret and tts-key",withMmHeaders).equals("leak [已隐藏] and [已隐藏] and [已隐藏]"));
+        JSONObject summary=ModelSettings.ttsProvidersSummary(withMmHeaders);
+        require(summary.getJSONObject("mimo").getBoolean("configured"));
+        require(summary.getJSONObject("minimax").getBoolean("configured"));
+        require(!summary.toString().contains("mm-secret-key"));
+        require(!summary.toString().contains("tts-key"));
+        require(ModelSettings.ttsEndpoint(mmSettings,"/t2a_v2").equals("https://api.minimaxi.com/v1/t2a_v2"));
+        require(ModelSettings.ttsEndpoint(mmSettings,"/files/upload").equals("https://api.minimaxi.com/v1/files/upload"));
+        rejects(()->ModelSettings.ttsEndpoint(mmSettings,"/../secret"));
+        rejects(()->ModelSettings.ttsEndpoint(mmSettings,"https://evil.example/t2a_v2"));
+        JSONObject mmChangedBase=new JSONObject(mmSettings.toString()).put("ttsBase","https://api.minimax.io/v1");
+        rejects(()->ModelSettings.credentials("tts",mmChangedBase,new JSONObject(),withMm));
+        JSONObject ttsApplied=ModelSettings.apply("tts",previous,new JSONObject().put("ttsProvider","minimax").put("ttsProtocol","minimax_t2a").put("ttsBase","https://api.minimaxi.com/v1/").put("ttsModel","speech-2.6-hd"));
+        require(ttsApplied.getString("ttsProvider").equals("minimax"));
+        require(ttsApplied.getString("ttsBase").equals("https://api.minimaxi.com/v1"));
+        require(ttsApplied.getString("ttsModel").equals("speech-2.6-hd"));
+        System.out.println("PASS ModelSettings: "+checks+" checks (temporary credentials, per-provider TTS isolation, address binding, clear/replace, timeout bounds, patch isolation)");
     }
 }

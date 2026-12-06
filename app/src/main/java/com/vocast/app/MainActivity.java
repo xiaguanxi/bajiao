@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
     private void startSessionService(Intent intent,boolean foreground){AppSession.runIfActive(appSession,()->{if(foreground)startForegroundService(intent);else startService(intent);});}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);String nav=intent!=null?intent.getStringExtra("nav"):null;if(nav!=null){pendingNav=nav;forwardNav(nav);}}
     private void forwardNav(String nav){if(web==null||nav==null)return;final String js="window.__applyInitialNav&&window.__applyInitialNav('"+nav.replace("'","")+"')";web.post(()->{if(web!=null)web.evaluateJavascript(js,null);});}
-    @Override public void onCreate(Bundle state){super.onCreate(state);appSession=AppSession.open();vault=new SecretStore(this);audio=new AudioFiles(new File(getFilesDir(),"audio"));store=new AtomicFile(new File(getFilesDir(),"state.json"));snapshots=new SnapshotStore(getFilesDir());
+    @Override public void onCreate(Bundle state){super.onCreate(state);appSession=AppSession.open();vault=new SecretStore(this);audio=new AudioFiles(new File(getFilesDir(),"audio")).setCompressedDecoder(new AndroidAudioDecoder());store=new AtomicFile(new File(getFilesDir(),"state.json"));snapshots=new SnapshotStore(getFilesDir());
         if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){try{File f=new File(getFilesDir(),"credentials-import.json");if(f.isFile()){vault.save(new JSONObject(new String(AudioFiles.read(f,100000),StandardCharsets.UTF_8)));if(!f.delete())throw new IOException("Credential import cleanup failed");}}catch(Exception e){android.widget.Toast.makeText(this,"测试配置导入失败",android.widget.Toast.LENGTH_SHORT).show();}}
         web=new WebView(this);setContentView(web);applyAppearance(startupDark(),null);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);settings.setTextZoom(100);
         if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)WebView.setWebContentsDebuggingEnabled(true);
@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
                     case "openHelpLink":{String url=HelpLinks.url(p.getString("link"));runOnUiThread(()->openHelpLink(id,url));return;}
                     case "checkAppUpdate":result=checkAppUpdate(p.optBoolean("automatic"));break;
                     case "openAppUpdate":{String url=p.getString("url");if(!AppUpdates.allowedDownload(url))throw new IOException("无效的安装包下载地址");runOnUiThread(()->openAppUpdate(id,url));return;}
-                    case "load":{JSONObject state=snapshots.loadHeader();try{if(state==null)state=new JSONObject(new String(store.readFully(),StandardCharsets.UTF_8));}catch(FileNotFoundException ignored){}recoverModelSave(state);JSONObject keys=vault.read();String nav0=getIntent()!=null?getIntent().getStringExtra("nav"):null;if(nav0==null)nav0=pendingNav;pendingNav=null;result=new JSONObject().put("state",state==null?JSONObject.NULL:state).put("playbackCheckpoint",new PlaybackCheckpoint(getFilesDir()).load()).put("llmConfigured",ModelSettings.configured(keys)).put("llmKeyConfigured",!keys.optString("llmKey").isEmpty()).put("llmHeaders",ModelSettings.headers(keys.optJSONArray("llmHeaders"))).put("ttsConfigured",!keys.optString("ttsKey").isEmpty()).put("version",getPackageManager().getPackageInfo(getPackageName(),0).versionName).put("versionCode",getPackageManager().getPackageInfo(getPackageName(),0).versionCode).put("initialNav",nav0==null?JSONObject.NULL:nav0);break;}
+                    case "load":{JSONObject state=snapshots.loadHeader();try{if(state==null)state=new JSONObject(new String(store.readFully(),StandardCharsets.UTF_8));}catch(FileNotFoundException ignored){}recoverModelSave(state);JSONObject keys=vault.read();JSONObject savedSettings=state==null?null:state.optJSONObject("settings");String activeTts=ModelSettings.ttsProvider(savedSettings);String nav0=getIntent()!=null?getIntent().getStringExtra("nav"):null;if(nav0==null)nav0=pendingNav;pendingNav=null;result=new JSONObject().put("state",state==null?JSONObject.NULL:state).put("playbackCheckpoint",new PlaybackCheckpoint(getFilesDir()).load()).put("llmConfigured",ModelSettings.configured(keys)).put("llmKeyConfigured",!keys.optString("llmKey").isEmpty()).put("llmHeaders",ModelSettings.headers(keys.optJSONArray("llmHeaders"))).put("ttsConfigured",ModelSettings.ttsConfigured(keys,activeTts)).put("ttsProviders",ModelSettings.ttsProvidersSummary(keys)).put("version",getPackageManager().getPackageInfo(getPackageName(),0).versionName).put("versionCode",getPackageManager().getPackageInfo(getPackageName(),0).versionCode).put("initialNav",nav0==null?JSONObject.NULL:nav0);break;}
                     case "decodeBook":{byte[] bytes=importBytes.get(p.getString("token"));if(bytes==null)throw new IOException("导入草稿已过期，请重新选择文件");String encoding=p.optString("encoding",BookImporter.encoding(bytes));if(!Arrays.asList("UTF-8","GB18030","UTF-16").contains(encoding))throw new IOException("请选择 UTF-8、GB18030 或 UTF-16");result=decodedBook(bytes,encoding);break;}
                     case "loadChapter":result=snapshots.loadChapter(p.getString("id"));break;
                     case "saveSnapshot":snapshots.save(p.getString("header"),p.getString("chapters"));result=true;break;
@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
                     case "truncateRepeatedSpeech":result=audio.truncateRepeatedSpeech(p.getString("id"),p.getJSONObject("evidence"));break;
                     case "saveAudio":result=audio.save(Base64.decode(p.getString("base64"),Base64.DEFAULT),p.getString("format"));break;
                     case "readAudio":result=new JSONObject().put("base64",Base64.encodeToString(AudioFiles.read(audio.getRaw(p.getString("id")),8*1024*1024),Base64.NO_WRAP));break;
-                    case "mergeAudio":{List<String> ids=new ArrayList<>();JSONArray a=p.getJSONArray("ids");for(int i=0;i<a.length();i++)ids.add(a.getString(i));JSONArray pauses=p.optJSONArray("pauses");int[] gaps=null;if(pauses!=null&&pauses.length()>0){gaps=new int[pauses.length()];for(int i=0;i<gaps.length;i++)gaps[i]=pauses.getInt(i);}result=audio.merge(ids,gaps);break;}
+                    case "mergeAudio":{List<String> ids=new ArrayList<>();JSONArray a=p.getJSONArray("ids");for(int i=0;i<a.length();i++)ids.add(a.getString(i));JSONArray pauses=p.optJSONArray("pauses");int[] gaps=null;if(pauses!=null&&pauses.length()>0){gaps=new int[pauses.length()];for(int i=0;i<gaps.length;i++)gaps[i]=pauses.getInt(i);}result=audio.merge(ids,gaps,p.optBoolean("master",false));break;}
                     case "audioTimeline":{List<String> ids=new ArrayList<>();JSONArray a=p.getJSONArray("ids");for(int i=0;i<a.length();i++)ids.add(a.getString(i));JSONArray pauses=p.optJSONArray("pauses");int[] gaps=null;if(pauses!=null&&pauses.length()>0){gaps=new int[pauses.length()];for(int i=0;i<gaps.length;i++)gaps[i]=pauses.getInt(i);}result=audio.timeline(p.getString("id"),ids,gaps);break;}
                     case "silence":result=audio.silence(p.optInt("ms",500),p.optString("ref",""));break;
                     case "pick":runOnUiThread(()->pick(id,p.optString("kind")));return;
@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
                     case "deleteAudio":{List<String> toDelete=new ArrayList<>();if(p.has("ids")){JSONArray a=p.getJSONArray("ids");for(int i=0;i<a.length();i++)toDelete.add(a.getString(i));}else if(p.has("id")){toDelete.add(p.getString("id"));}int count=0;long freed=0;for(String aid:toDelete){long sz=audio.deleteAndGetSize(aid);if(sz>0){count++;freed+=sz;}}JSONObject delRes=new JSONObject();delRes.put("count",count);delRes.put("freedBytes",freed);delRes.put("freedMb",Math.round(freed/1024.0/1024.0*10.0)/10.0);result=delRes;break;}
                     case "audioStats":{result=audio.getStats();break;}
                     case "cleanupAudio":{Set<String> keepSet=new HashSet<>();if(p.has("keepIds")){JSONArray a=p.getJSONArray("keepIds");for(int i=0;i<a.length();i++)keepSet.add(a.getString(i));}result=audio.cleanup(keepSet);break;}
-                    case "playback":{String op=p.optString("op");if(!Arrays.asList("pause","resume","toggle","stop","seek","speed","sleep","prev","next","rewind","fast_forward","wait","streamprogress").contains(op))throw new Exception("无效播放操作");Intent i=new Intent(MainActivity.this,PlaybackService.class).putExtra("appSession",appSession).setAction(op).putExtra("value",p.optDouble("value")).putExtra("expectedAudioId",p.optString("expectedAudioId")).putExtra("sentenceIndex",p.optInt("sentenceIndex",0)).putExtra("sentenceCount",p.optInt("sentenceCount",0)).putExtra("chapterDuration",p.optLong("chapterDuration",0)).putExtra("durationEstimated",p.optBoolean("durationEstimated",false));startSessionService(i,false);result=true;break;}
+                    case "playback":{String op=p.optString("op");if(!Arrays.asList("pause","resume","toggle","stop","seek","speed","sleep","prev","next","rewind","fast_forward","wait","streamprogress","finish").contains(op))throw new Exception("无效播放操作");Intent i=new Intent(MainActivity.this,PlaybackService.class).putExtra("appSession",appSession).setAction(op).putExtra("value",p.optDouble("value")).putExtra("expectedAudioId",p.optString("expectedAudioId")).putExtra("sentenceIndex",p.optInt("sentenceIndex",0)).putExtra("sentenceCount",p.optInt("sentenceCount",0)).putExtra("chapterDuration",p.optLong("chapterDuration",0)).putExtra("durationEstimated",p.optBoolean("durationEstimated",false));startSessionService(i,false);result=true;break;}
                     case "playbackPrompt":{Intent i=new Intent(MainActivity.this,PlaybackService.class).putExtra("appSession",appSession).setAction(PlaybackService.ACTION_PROMPT).putExtra("op",p.optString("op")).putExtra("token",p.optString("token")).putExtra("expectedAudioId",p.optString("expectedAudioId"));if(p.optString("op").equals("ready"))i.putExtra("path",audio.get(p.getString("id")).getAbsolutePath());startSessionService(i,false);result=true;break;}
                     case "playbackState":result=PlaybackService.status();break;
                     case "productionStatus":{
@@ -179,18 +179,72 @@ public class MainActivity extends Activity {
     }
     private JSONObject request(JSONObject p,JSONObject keys,boolean models,String after) throws Exception {
         String provider=p.getString("provider");JSONObject st=p.getJSONObject("settings");boolean tts=provider.equals("tts");if(!tts&&!provider.equals("llm"))throw new Exception("无效模型类型");
-        if(tts?keys.optString("ttsKey").isEmpty():!ModelSettings.configured(keys))throw new Exception("请先配置"+(tts?"MiMo API Key":"语言模型 API Key 或认证 Headers"));
+        JSONObject transport=p.optJSONObject("transport");
+        String ttsId=tts?ModelSettings.ttsProvider(st):"";
+        if(tts?!ModelSettings.ttsConfigured(keys,ttsId):!ModelSettings.configured(keys))throw new Exception("请先配置"+(tts?("minimax".equals(ttsId)?"MiniMax":("mimo".equals(ttsId)?"MiMo":"语音引擎"))+" API Key 或认证 Headers":"语言模型 API Key 或认证 Headers"));
         if(!tts&&!ModelSettings.base(st.optString("llmBase")).equals(keys.optString("llmBase","https://api.minimax.cn/v1")))throw new Exception("模型地址已改变，请在配置页保存以确认密钥对应的服务");
         if(!tts&&!ModelSettings.protocol(st.optString("llmProtocol")))throw new Exception("无效 API 格式");
-        String endpoint=tts?"https://api.xiaomimimo.com/v1/chat/completions":ModelSettings.endpoint(st,models);if(!after.isEmpty())endpoint+="?after_id="+URLEncoder.encode(after,"UTF-8");
-        HttpURLConnection conn=(HttpURLConnection)new URL(endpoint).openConnection();conn.setInstanceFollowRedirects(false);conn.setRequestMethod(models?"GET":"POST");conn.setConnectTimeout(ModelSettings.timeout(st,"connectTimeoutSeconds",30,5,120));conn.setReadTimeout(ModelSettings.timeout(st,"responseTimeoutSeconds",240,30,600));conn.setDoOutput(!models);
+        if(tts){
+            String savedBase=ModelSettings.ttsEntry(keys,ttsId).optString("base",ModelSettings.ttsDefaultBase(ttsId));
+            String currentBase=ModelSettings.ttsEffectiveBase(st);
+            if(!savedBase.isEmpty()&&!currentBase.equals(savedBase))throw new Exception("语音服务地址已改变，请在配置页保存以确认密钥对应的服务");
+        }
+        String transportPath=transport==null?"":transport.optString("path","");
+        String endpoint=tts?ModelSettings.ttsEndpoint(st,transportPath):ModelSettings.endpoint(st,models);if(!after.isEmpty())endpoint+="?after_id="+URLEncoder.encode(after,"UTF-8");
+        String method=models?"GET":(transport!=null&&"GET".equalsIgnoreCase(transport.optString("method"))?"GET":"POST");
+        String reqType=transport==null?"json":transport.optString("requestType","json");
+        String respType=transport==null?"json":transport.optString("responseType","json");
+        boolean multipart=tts&&"multipart".equals(reqType);
+        HttpURLConnection conn=(HttpURLConnection)new URL(endpoint).openConnection();conn.setInstanceFollowRedirects(false);conn.setRequestMethod(method);conn.setConnectTimeout(ModelSettings.timeout(st,"connectTimeoutSeconds",30,5,120));conn.setReadTimeout(ModelSettings.timeout(st,"responseTimeoutSeconds",240,30,600));conn.setDoOutput(!"GET".equals(method));
         try{
-            for(Map.Entry<String,String> header:ModelSettings.requestHeaders(st,keys,tts).entrySet())conn.setRequestProperty(header.getKey(),header.getValue());
-            if(!models){byte[] raw=p.getJSONObject("body").toString().getBytes(StandardCharsets.UTF_8);conn.setFixedLengthStreamingMode(raw.length);try(OutputStream out=conn.getOutputStream()){out.write(raw);}}
-            int code=conn.getResponseCode();InputStream in=code>=200&&code<300?conn.getInputStream():conn.getErrorStream();String response=in==null?"":new String(AudioFiles.read(in,40*1024*1024),StandardCharsets.UTF_8);
-            if(code<200||code>=300){String message="HTTP "+code,serviceCode="";try{JSONObject err=new JSONObject(response),detail=err.optJSONObject("error"),baseResp=err.optJSONObject("base_resp");if(detail!=null){message=detail.optString("message",message);serviceCode=detail.optString("code","");}else if(baseResp!=null){message=baseResp.optString("status_msg",message);serviceCode=baseResp.optString("status_code","");}else{message=err.optString("message",message);serviceCode=err.optString("code","");}}catch(Exception ignored){}throw new HttpFailure(ModelSettings.redact(message,keys),code,code==408||code==429||code>=500,serviceCode,retryAfter(conn.getHeaderField("Retry-After")));}
-            return new JSONObject(response);
+            Map<String,String> headers=ModelSettings.requestHeaders(st,keys,tts);
+            String boundary=multipart?"----BajiaoBoundary"+UUID.randomUUID().toString().replace("-",""):"";
+            if(multipart)headers.put("Content-Type","multipart/form-data; boundary="+boundary);
+            for(Map.Entry<String,String> header:headers.entrySet())conn.setRequestProperty(header.getKey(),header.getValue());
+            if(!"GET".equals(method)){
+                byte[] raw;
+                if(multipart){
+                    raw=buildMultipartBody(transport.getJSONObject("multipart"),boundary);
+                }else{
+                    raw=p.getJSONObject("body").toString().getBytes(StandardCharsets.UTF_8);
+                }
+                conn.setFixedLengthStreamingMode(raw.length);try(OutputStream out=conn.getOutputStream()){out.write(raw);}
+            }
+            int code=conn.getResponseCode();InputStream in=code>=200&&code<300?conn.getInputStream():conn.getErrorStream();
+            byte[] responseBytes=in==null?new byte[0]:AudioFiles.read(in,40*1024*1024);
+            if(code<200||code>=300){String response=new String(responseBytes,StandardCharsets.UTF_8);String message="HTTP "+code,serviceCode="";try{JSONObject err=new JSONObject(response),detail=err.optJSONObject("error"),baseResp=err.optJSONObject("base_resp");if(detail!=null){message=detail.optString("message",message);serviceCode=detail.optString("code","");}else if(baseResp!=null){message=baseResp.optString("status_msg",message);serviceCode=baseResp.optString("status_code","");}else{message=err.optString("message",message);serviceCode=err.optString("code","");}}catch(Exception ignored){}throw new HttpFailure(ModelSettings.redact(message,keys),code,code==408||code==429||code>=500,serviceCode,retryAfter(conn.getHeaderField("Retry-After")));}
+            if(tts&&"binary".equals(respType)){
+                String fmt=transport.optString("expectedFormat","wav");
+                String contentType=conn.getContentType();
+                if(contentType!=null){String lower=contentType.toLowerCase(Locale.ROOT);if(lower.contains("mpeg")||lower.contains("mp3"))fmt="mp3";else if(lower.contains("wav"))fmt="wav";else if(lower.contains("ogg")||lower.contains("opus"))fmt="ogg";else if(lower.contains("flac"))fmt="flac";}
+                return new JSONObject().put("audioFile",audio.saveRaw(responseBytes,fmt));
+            }
+            return new JSONObject(new String(responseBytes,StandardCharsets.UTF_8));
         }catch(SocketTimeoutException e){throw new HttpFailure("请求超时，已完成音频会保留",408,true);}catch(IOException e){if("文件超过允许大小".equals(e.getMessage())||e instanceof java.net.ProtocolException||e instanceof javax.net.ssl.SSLHandshakeException)throw e;throw new HttpFailure("网络连接中断，已完成进度会保留",0,true);}finally{conn.disconnect();}
+    }
+    private byte[] buildMultipartBody(JSONObject spec,String boundary) throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        JSONObject fields=spec.optJSONObject("fields");
+        if(fields!=null){
+            for(Iterator<String> it=fields.keys();it.hasNext();){
+                String name=it.next(),val=fields.optString(name,"");
+                out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+name.replace("\"","")+"\"\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                out.write(val.getBytes(StandardCharsets.UTF_8));
+                out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        String audioId=spec.optString("audioId","");
+        if(!audioId.isEmpty()){
+            String fileField=spec.optString("fileField","file").replace("\"","");
+            String filename=spec.optString("filename","reference.wav").replace("\"","").replace("\r","").replace("\n","");
+            String mimeType=spec.optString("mimeType","audio/wav").replace("\r","").replace("\n","");
+            byte[] fileBytes=AudioFiles.read(audio.getRaw(audioId),16*1024*1024);
+            out.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+fileField+"\"; filename=\""+filename+"\"\r\nContent-Type: "+mimeType+"\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(fileBytes);
+            out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        out.write(("--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
+        return out.toByteArray();
     }
     private JSONArray listModels(JSONObject p) throws Exception {
         if(!"llm".equals(p.optString("provider")))throw new Exception("无效模型类型");
@@ -231,14 +285,15 @@ public class MainActivity extends Activity {
         recoverModelSave(header);String provider=p.getString("provider");JSONObject patch=p.getJSONObject("patch");
         JSONObject settings=ModelSettings.apply(provider,header.getJSONObject("settings"),patch),previous=vault.read();
         JSONObject next=ModelSettings.credentials(provider,settings,p.optJSONObject("credential")==null?new JSONObject():p.getJSONObject("credential"),previous);
-        JSONObject expected=new JSONObject();for(String name:ModelSettings.FIELDS)if("llm".equals(provider))expected.put(name,settings.opt(name));
+        JSONObject expected=new JSONObject();for(String name:("llm".equals(provider)?ModelSettings.FIELDS:ModelSettings.TTS_FIELDS))expected.put(name,settings.opt(name));
         // The encrypted journal lets startup finish or roll back a save interrupted
         // between the credential write and the atomic manifest replacement.
         next.put("_modelSave",new JSONObject().put("previous",previous).put("patch",expected));vault.replace(next);
         header.put("settings",settings);
         try{snapshots.save(header.toString(),"[]");}catch(Exception error){vault.replace(previous);throw error;}
         next.remove("_modelSave");try{vault.replace(next);}catch(Exception ignored){/* Effective values committed; startup clears the journal. */}
-        return new JSONObject().put("llmConfigured",ModelSettings.configured(next)).put("llmKeyConfigured",!next.optString("llmKey").isEmpty()).put("llmHeaders",ModelSettings.headers(next.optJSONArray("llmHeaders"))).put("ttsConfigured",!next.optString("ttsKey").isEmpty());
+        String activeTts=ModelSettings.ttsProvider(settings);
+        return new JSONObject().put("llmConfigured",ModelSettings.configured(next)).put("llmKeyConfigured",!next.optString("llmKey").isEmpty()).put("llmHeaders",ModelSettings.headers(next.optJSONArray("llmHeaders"))).put("ttsConfigured",ModelSettings.ttsConfigured(next,activeTts)).put("ttsProviders",ModelSettings.ttsProvidersSummary(next));
     }
     static Long retryAfter(String value){if(value==null)return null;try{return Math.max(0,(long)(Double.parseDouble(value.trim())*1000));}catch(NumberFormatException ignored){}try{java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz",java.util.Locale.US);return Math.max(0,format.parse(value).getTime()-System.currentTimeMillis());}catch(java.text.ParseException ignored){return null;}}
     static class HttpFailure extends Exception{final int status;final boolean retryable;final String code;final Long retryAfterMs;HttpFailure(String m,int s,boolean r){this(m,s,r,"",null);}HttpFailure(String m,int s,boolean r,String c){this(m,s,r,c,null);}HttpFailure(String m,int s,boolean r,String c,Long delay){super(m);status=s;retryable=r;code=c;retryAfterMs=delay;}}

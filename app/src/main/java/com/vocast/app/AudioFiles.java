@@ -9,7 +9,9 @@ import java.util.*;
 
 final class AudioFiles {
     final File dir;
+    private AudioNormalizer.CompressedDecoder compressedDecoder;
     AudioFiles(File dir){this.dir=dir;dir.mkdirs();}
+    AudioFiles setCompressedDecoder(AudioNormalizer.CompressedDecoder decoder){this.compressedDecoder=decoder;return this;}
     File getFileDirect(String id) {
             if(id==null||!id.matches("[a-f0-9]{64}\\.(wav|mp3|raw)"))return null;
             return new File(dir,id);
@@ -77,10 +79,23 @@ final class AudioFiles {
         File get(String id) throws Exception {if(!id.matches("[a-f0-9]{64}\\.(wav|mp3)"))throw new Exception("无效音频引用");return getRaw(id);}
     File getRaw(String id) throws Exception {File f=getFileDirect(id);if(f==null)throw new Exception("无效音频引用");if(!f.isFile())throw new Exception("参考音频已丢失，请重新导入");return f;}
     JSONObject saveRaw(byte[] data,String format) throws Exception {
-        if(!format.equals("wav"))throw new Exception("不支持的原始返回格式");
-        boolean playable=true;double duration=0;
-        try{duration=parse(data).duration();}catch(Exception invalid){playable=false;}
-        return write(data,playable?"wav":"raw",duration).put("playable",playable);
+        String fmt=format==null?"wav":format.toLowerCase(Locale.ROOT);
+        if(fmt.equals("wav")){
+            boolean playable=true;double duration=0;
+            try{duration=parse(data).duration();}catch(Exception invalid){playable=false;}
+            return write(data,playable?"wav":"raw",duration).put("playable",playable);
+        }
+        if(fmt.equals("mp3")||fmt.equals("aac")||fmt.equals("m4a")||fmt.equals("ogg")||fmt.equals("opus")||fmt.equals("flac")){
+            if(compressedDecoder==null)return write(data,"raw",0).put("playable",false);
+            try{
+                byte[] wavBytes=compressedDecoder.decodeToStandardWav(data,fmt,dir);
+                double duration=parse(wavBytes).duration();
+                return write(wavBytes,"wav",duration).put("playable",true).put("decodedFrom",fmt);
+            }catch(Exception invalid){
+                return write(data,"raw",0).put("playable",false);
+            }
+        }
+        throw new Exception("不支持的原始返回格式");
     }
     JSONObject save(byte[] data,String format) throws Exception {
         if(!format.equals("wav")&&!format.equals("mp3"))throw new Exception("不支持的音频格式");
@@ -313,15 +328,18 @@ final class AudioFiles {
         int bits=f.getShort(14)&65535,channels=f.getShort(2)&65535,align=f.getShort(12)&65535,rate=f.getInt(4);
         if(f.getShort()!=1||channels<1||!(bits==8||bits==16||bits==24||bits==32)||align!=channels*bits/8||rate<=0||rate>384000||f.getInt(8)!=(long)rate*align||w.pcm.length%align!=0)throw new Exception("PCM 采样格式无效");return w;
     }
-    JSONObject merge(List<String> ids) throws Exception {return merge(ids,null);}
+    JSONObject merge(List<String> ids) throws Exception {return merge(ids,null,false);}
+    JSONObject merge(List<String> ids,int[] pauses) throws Exception {return merge(ids,pauses,false);}
     // Existing quiet samples count toward the requested gap; never trim speech.
-    static int quietFrames(Wave wave,boolean leading,int limit) throws Exception {
+    static int quietFrames(Wave wave,boolean leading,int limit) throws Exception {return quietFrames(wave,leading,limit,false);}
+    static int quietFrames(Wave wave,boolean leading,int limit,boolean noiseFloor) throws Exception {
         ByteBuffer fmt=ByteBuffer.wrap(wave.fmt).order(ByteOrder.LITTLE_ENDIAN);
         int channels=fmt.getShort(2)&65535,bits=fmt.getShort(14)&65535,align=fmt.getShort(12)&65535;
         int sampleBytes=bits/8;
         if(channels<1||!(bits==8||bits==16||bits==24||bits==32)||align!=channels*sampleBytes||wave.pcm.length%align!=0)throw new Exception("不支持的 PCM 采样格式");
         int frames=wave.pcm.length/align,count=0;
-        long threshold=0; // Exact digital silence only; quiet speech is preserved.
+        // Exact digital silence by default; mastered merges allow a gentle -56 dBFS noise floor (16-bit+).
+        long threshold=noiseFloor&&bits>=16?Math.max(0L,(long)(Math.pow(10,-56.0/20.0)*(1L<<(bits-1)))):0L;
         for(int j=0;j<Math.min(limit,frames);j++){
             int frame=leading?j:frames-1-j;
             for(int ch=0;ch<channels;ch++){
@@ -333,6 +351,64 @@ final class AudioFiles {
             count++;
         }
         return count;
+    }
+    // Gentle chapter mastering: ITU-style gated RMS loudness alignment (-18 dBFS), soft peak limiter,
+    // and 8 ms raised-cosine edge fades so multi-speaker splices stay level and click-free.
+    static byte[] masterClip(Wave wave) throws Exception {
+        ByteBuffer fmt=ByteBuffer.wrap(wave.fmt).order(ByteOrder.LITTLE_ENDIAN);
+        int channels=fmt.getShort(2)&65535,bits=fmt.getShort(14)&65535,rate=fmt.getInt(4),align=fmt.getShort(12)&65535;
+        int sampleBytes=bits/8,frames=wave.pcm.length/align;
+        if(channels<1||!(bits==8||bits==16||bits==24||bits==32)||align!=channels*sampleBytes||wave.pcm.length%align!=0||rate<=0)throw new Exception("不支持的 PCM 采样格式");
+        if(frames==0)return wave.pcm;
+        double scale=(double)(1L<<(bits-1)),invScale=1.0/scale;
+        int winFrames=Math.max(1,rate/50),winCount=(frames+winFrames-1)/winFrames;
+        double[] winMs=new double[winCount];
+        double floorMs=Math.pow(10,-45.0/10.0),sumAboveFloor=0;int countAboveFloor=0;
+        for(int w=0;w<winCount;w++){
+            int start=w*winFrames,end=Math.min(frames,start+winFrames);
+            double energy=0;int samples=(end-start)*channels;
+            for(int f=start;f<end;f++)for(int ch=0;ch<channels;ch++){
+                int at=f*align+ch*sampleBytes;long value;
+                if(bits==8)value=(wave.pcm[at]&255)-128;
+                else {value=0;for(int k=0;k<sampleBytes;k++)value|=(long)(wave.pcm[at+k]&255)<<(8*k);if((wave.pcm[at+sampleBytes-1]&128)!=0)value-=1L<<bits;}
+                double norm=value*invScale;energy+=norm*norm;
+            }
+            double ms=samples>0?energy/samples:0;winMs[w]=ms;
+            if(ms>=floorMs){sumAboveFloor+=ms;countAboveFloor++;}
+        }
+        double gain=1.0;
+        if(countAboveFloor>0){
+            double relGate=Math.max(floorMs,(sumAboveFloor/countAboveFloor)*0.1),gatedSum=0;int gatedCount=0;
+            for(int w=0;w<winCount;w++)if(winMs[w]>=relGate){gatedSum+=winMs[w];gatedCount++;}
+            double activeRms=Math.sqrt(gatedCount>0?gatedSum/gatedCount:sumAboveFloor/countAboveFloor);
+            if(activeRms>0){
+                double targetRms=Math.pow(10,-18.0/20.0);
+                gain=Math.max(0.35,Math.min(2.8,targetRms/activeRms));
+            }
+        }
+        int fadeFrames=frames>=4?Math.min(frames/4,Math.max(1,(int)(rate*8L/1000L))):0;
+        long minVal=-(1L<<(bits-1)),maxVal=(1L<<(bits-1))-1;
+        byte[] out=new byte[wave.pcm.length];
+        for(int f=0;f<frames;f++){
+            double env=1.0;
+            if(fadeFrames>0){
+                if(f<fadeFrames)env=0.5*(1.0-Math.cos(Math.PI*f/fadeFrames));
+                else if(f>=frames-fadeFrames)env=0.5*(1.0-Math.cos(Math.PI*(frames-1-f)/fadeFrames));
+            }
+            for(int ch=0;ch<channels;ch++){
+                int at=f*align+ch*sampleBytes;long value;
+                if(bits==8)value=(wave.pcm[at]&255)-128;
+                else {value=0;for(int k=0;k<sampleBytes;k++)value|=(long)(wave.pcm[at+k]&255)<<(8*k);if((wave.pcm[at+sampleBytes-1]&128)!=0)value-=1L<<bits;}
+                double y=value*invScale*gain,ay=Math.abs(y);
+                if(ay>0.85){double lim=0.85+0.135*Math.tanh((ay-0.85)/0.135);y=y>=0?lim:-lim;}
+                y*=env;
+                long q=Math.round(y*scale);
+                if(q<minVal)q=minVal;else if(q>maxVal)q=maxVal;
+                if(bits==8)out[at]=(byte)(128+q);
+                else for(int k=0;k<sampleBytes;k++)out[at+k]=(byte)(q>>(8*k));
+            }
+        }
+        return out;
     }
     // Match merge's minimum seam silence without rewriting either source clip.
     int gapBefore(String previousId,String nextId,int pauseMs) {
@@ -349,7 +425,7 @@ final class AudioFiles {
             return (int)Math.ceil(missing*1000.0/rate);
         } catch(Exception ignored) { return requiredMs; }
     }
-    JSONObject merge(List<String> ids,int[] pauses) throws Exception {
+    JSONObject merge(List<String> ids,int[] pauses,boolean master) throws Exception {
         if(ids.isEmpty())throw new Exception("没有可合并音频");
         if(pauses!=null){if(pauses.length!=ids.size())throw new Exception("停顿参数数量不匹配");for(int p:pauses)if(p<0||p>2000)throw new Exception("停顿参数越界");}
         File temp=File.createTempFile("merge-",".tmp",dir);byte[] fmt=null;long total=0,added=0;int pad=0,previousTail=0;JSONArray parts=new JSONArray();
@@ -362,20 +438,22 @@ final class AudioFiles {
                         ByteBuffer head=ByteBuffer.allocate(28+fmt.length+pad).order(ByteOrder.LITTLE_ENDIAN);
                         head.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(0).put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII)).putInt(fmt.length).put(fmt);
                         if(pad!=0)head.put((byte)0);head.put("data".getBytes(StandardCharsets.US_ASCII)).putInt(0);out.write(head.array());
-                    }else if(!Arrays.equals(fmt,w.fmt))throw new Exception("章节片段采样格式不一致，请重新生成");
+                    }else if(!Arrays.equals(fmt,w.fmt)){
+                        w=AudioNormalizer.convertToFormat(w,fmt);
+                    }
                     ByteBuffer format=ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN);
                     int rate=format.getInt(4),align=format.getShort(12)&65535;
                     if(rate<=0||rate>384000||align==0||format.getInt(8)!=(long)rate*align)throw new Exception("PCM 采样格式无效");
                     int required=i==0||pauses==null?0:(int)Math.ceil(pauses[i-1]*rate/1000.0);
-                    int missing=required==0?0:Math.max(0,required-previousTail-quietFrames(w,true,required));
+                    int missing=required==0?0:Math.max(0,required-previousTail-quietFrames(w,true,required,master));
                     long gapBytes=(long)missing*align;
                     parts.put(new JSONObject().put("audio",ids.get(i)).put("startMs",(total+gapBytes)*1000.0/format.getInt(8)).put("endMs",(total+gapBytes+w.pcm.length)*1000.0/format.getInt(8)));
                     total+=gapBytes+w.pcm.length;
                     if(total>160L*1024*1024)throw new Exception("章节音频过大，请分章制作");
                     if(gapBytes>0){byte[] silence=new byte[(int)gapBytes];if((format.getShort(14)&65535)==8)Arrays.fill(silence,(byte)128);out.write(silence);added+=gapBytes;}
-                    out.write(w.pcm);
+                    out.write(master?masterClip(w):w.pcm);
                     int next=i+1<ids.size()&&pauses!=null?(int)Math.ceil(pauses[i]*rate/1000.0):0;
-                    previousTail=next==0?0:quietFrames(w,false,next);
+                    previousTail=next==0?0:quietFrames(w,false,next,master);
                 }
                 if(total%2!=0)out.write(0); // RIFF data padding is not part of the PCM duration.
                 out.seek(4);out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt((int)(out.length()-8)).array());
@@ -386,7 +464,7 @@ final class AudioFiles {
             StringBuilder name=new StringBuilder();for(byte b:digest.digest())name.append(String.format(Locale.ROOT,"%02x",b));name.append(".wav");
             File target=new File(dir,name.toString());long size=temp.length();if(!target.exists()&&!temp.renameTo(target))throw new IOException("章节音频保存失败");
             int byteRate=ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN).getInt(8);
-            return new JSONObject().put("id",name.toString()).put("size",size).put("duration",total/(double)byteRate).put("addedPauseMs",added*1000.0/byteRate).put("parts",parts).put("format","wav");
+            return new JSONObject().put("id",name.toString()).put("size",size).put("duration",total/(double)byteRate).put("addedPauseMs",added*1000.0/byteRate).put("parts",parts).put("format","wav").put("mastered",master);
         }finally{if(temp.exists())temp.delete();}
     }
     // Reconstruct old chapter boundaries without rewriting audio. Check the actual PCM

@@ -1,19 +1,26 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BajiaoSettings=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
-const VERSION=4;
+const Tts=typeof module==='object'&&module.exports?require('./tts-adapters.js'):globalThis.BajiaoTtsAdapters;
+const VERSION=5;
 const PROTOCOLS=[['openai','OpenAI Chat Completions'],['responses','OpenAI Responses'],['anthropic','Anthropic Messages']];
 const PROVIDERS=[{id:'other',name:'其他',base:'',protocol:'openai'},{id:'openai',name:'OpenAI',base:'https://api.openai.com/v1',protocol:'openai'},{id:'anthropic',name:'Anthropic',base:'https://api.anthropic.com/v1',protocol:'anthropic'},{id:'minimax',name:'MiniMax',base:'https://api.minimax.cn/v1',protocol:'openai'},{id:'mimo',name:'MiMo',base:'https://api.xiaomimimo.com/v1',protocol:'openai'}];
+const TTS_PROVIDERS=Tts?Tts.PROVIDERS:Object.freeze([{id:'mimo',name:'MiMo',protocol:'mimo',base:'https://api.xiaomimimo.com/v1',defaultModel:'mimo-v2.5-tts',models:['mimo-v2.5-tts'],defaultVoices:{narrator:'preset:白桦',maleLead:'preset:苏打',femaleLead:'preset:冰糖'}}]);
+const TTS_PROTOCOLS=Tts?Tts.PROTOCOLS:Object.freeze([['mimo','MiMo Chat Audio']]);
 const PRESETS=Object.freeze(['默认嗓音','冰糖','茉莉','苏打','白桦','Mia','Chloe','Milo','Dean']);
 const DEFAULT_VOICES=Object.freeze({narrator:'preset:白桦',maleLead:'preset:苏打',femaleLead:'preset:冰糖'});
 const defaults={settingsVersion:VERSION,wifiOnlyProduction:false,llmBase:'',llmModel:'',llmProtocol:'openai',voiceAdoptionMode:'auto',speakerUncertaintyMode:'narrator',roleMergeMode:'auto',usePresets:false,llmRetries:3,ttsRetries:3,speakerThreshold:0.5,autoDeletePlayed:false,keepRecentCount:2,autoProduceCount:2,playbackSpeed:1,sleepTimer:0,autoProduceUpcoming:true,readerFontSize:16,readerLineHeight:1.6,taskParallel:1,ttsParallel:2,splitRule:'auto',splitCustom:'',promptMode:'director',connectTimeoutSeconds:30,responseTimeoutSeconds:240,defaultVoices:DEFAULT_VOICES};
 defaults.autoCheckUpdates=true;
 defaults.appTheme='system';
 defaults.ttsContentRejectedMode='review';
-Object.assign(defaults,{llmProvider:'other',llmProviderName:'',llmModels:[]});
+Object.assign(defaults,{
+ llmProvider:'other',llmProviderName:'',llmModels:[],
+ ttsProvider:'mimo',ttsProviderName:'',ttsProtocol:'mimo',ttsBase:'https://api.xiaomimimo.com/v1',ttsModel:'mimo-v2.5-tts',ttsModels:['mimo-v2.5-tts'],ttsProfiles:{},defaultVoicesByProvider:{}
+});
 Object.defineProperty(defaults,'retries',{get(){return this.llmRetries;}});
 const DEFAULTS=Object.freeze(defaults);
 const PAGE_KEYS=Object.freeze({
- llm:['llmProvider','llmProviderName','llmProtocol','llmBase','llmModel','llmModels'],mimo:[],
+ llm:['llmProvider','llmProviderName','llmProtocol','llmBase','llmModel','llmModels'],
+ mimo:['ttsProvider','ttsProviderName','ttsProtocol','ttsBase','ttsModel','ttsModels','ttsProfiles'],
  productionmode:['promptMode','speakerUncertaintyMode','speakerThreshold','roleMergeMode'],
  voicepolicy:['voiceAdoptionMode','usePresets','defaultVoices'],
  productionpolicy:['wifiOnlyProduction','taskParallel','ttsParallel','connectTimeoutSeconds','responseTimeoutSeconds'],
@@ -26,6 +33,16 @@ const SPLIT_RULES=['auto','chapter_cn','volume_cn','special_cn','chapter_en','nu
 const clone=value=>JSON.parse(JSON.stringify(value));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function integer(value,min,max){if(typeof value!=='number'&&(typeof value!=='string'||!/^\d+$/.test(value.trim())))return null;const n=Number(value);return Number.isSafeInteger(n)&&n>=min&&n<=max?n:null;}
+function ttsProviderMeta(id){return TTS_PROVIDERS.find(p=>p.id===id)||TTS_PROVIDERS[0];}
+function defaultVoicesFor(settings={}){
+ const meta=ttsProviderMeta(settings.ttsProvider||'mimo');
+ return clone(meta.defaultVoices||DEFAULT_VOICES);
+}
+function validPresetFor(id,settings={}){
+ if(typeof id!=='string'||!id.startsWith('preset:'))return false;
+ if(Tts)return Tts.isPresetCompatible(id,settings);
+ return PRESETS.includes(id.slice(7));
+}
 function normalize(saved={},legacySpeed){
  const s={...clone(DEFAULTS),...saved},manual=saved.mode==='manual';delete s.mode;
  s.autoCheckUpdates=typeof saved.autoCheckUpdates==='boolean'?saved.autoCheckUpdates:true;
@@ -45,10 +62,22 @@ function normalize(saved={},legacySpeed){
  if(!PROVIDERS.some(p=>p.id===s.llmProvider))s.llmProvider='other';
  s.llmProviderName=typeof s.llmProviderName==='string'?s.llmProviderName:'';
  s.llmModels=[...new Set((Array.isArray(saved.llmModels)?saved.llmModels:[]).concat(s.llmModel||[]).filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim()))];
+ // TTS provider settings with full backward compatibility to MiMo defaults
+ if(!TTS_PROVIDERS.some(p=>p.id===s.ttsProvider))s.ttsProvider='mimo';
+ const ttsMeta=ttsProviderMeta(s.ttsProvider);
+ s.ttsProviderName=typeof s.ttsProviderName==='string'?s.ttsProviderName:'';
+ if(!TTS_PROTOCOLS.some(([id])=>id===s.ttsProtocol))s.ttsProtocol=ttsMeta.protocol;
+ s.ttsBase=typeof s.ttsBase==='string'&&s.ttsBase.trim()?s.ttsBase.trim().replace(/\/+$/,''):ttsMeta.base;
+ s.ttsModel=typeof s.ttsModel==='string'&&s.ttsModel.trim()?s.ttsModel.trim():ttsMeta.defaultModel;
+ const savedTtsModels=Array.isArray(saved.ttsModels)?saved.ttsModels:[];
+ s.ttsModels=[...new Set([...savedTtsModels,...(ttsMeta.models||[]),s.ttsModel].filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim()))];
+ s.ttsProfiles=saved.ttsProfiles&&typeof saved.ttsProfiles==='object'&&!Array.isArray(saved.ttsProfiles)?clone(saved.ttsProfiles):{};
+ s.defaultVoicesByProvider=saved.defaultVoicesByProvider&&typeof saved.defaultVoicesByProvider==='object'&&!Array.isArray(saved.defaultVoicesByProvider)?clone(saved.defaultVoicesByProvider):{};
  if(!['review','skip'].includes(s.ttsContentRejectedMode))s.ttsContentRejectedMode=DEFAULTS.ttsContentRejectedMode;
  if(!SPLIT_RULES.includes(s.splitRule))s.splitRule='auto';
- s.defaultVoices={...DEFAULT_VOICES,...(saved.defaultVoices&&typeof saved.defaultVoices==='object'?saved.defaultVoices:{})};
- for(const key of Object.keys(DEFAULT_VOICES))if(!(typeof s.defaultVoices[key]==='string'&&s.defaultVoices[key])&&!(key!=='narrator'&&s.defaultVoices[key]===null))s.defaultVoices[key]=DEFAULT_VOICES[key];
+ const fallbackDefaults=defaultVoicesFor(s);
+ s.defaultVoices={...fallbackDefaults,...(saved.defaultVoices&&typeof saved.defaultVoices==='object'?saved.defaultVoices:{})};
+ for(const key of Object.keys(DEFAULT_VOICES))if(!(typeof s.defaultVoices[key]==='string'&&s.defaultVoices[key])&&!(key!=='narrator'&&s.defaultVoices[key]===null))s.defaultVoices[key]=fallbackDefaults[key];
  delete s.keepRecentTwoChapters;s.settingsVersion=VERSION;
  // Compatibility for old integrations assigning the former all-in-one policy.
  // Non-enumerable: new snapshots persist only the three independent policies.
@@ -98,11 +127,24 @@ function validate(page,draft,voices=[],{requireModel=true}={}){
   if(value.llmProvider==='other'&&!value.llmProviderName)value.llmProviderName='其他';
   value.llmModels=[...new Set((Array.isArray(value.llmModels)?value.llmModels:[]).concat(value.llmModel||[]).filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim()))];
  }
+ if(page==='mimo'){
+  if(!TTS_PROVIDERS.some(p=>p.id===value.ttsProvider))errors.ttsProvider='请选择语音引擎提供商。';
+  const meta=ttsProviderMeta(value.ttsProvider);
+  if(!TTS_PROTOCOLS.some(([id])=>id===value.ttsProtocol))errors.ttsProtocol='请选择语音服务 API 格式。';
+  value.ttsBase=String(value.ttsBase||meta.base||'').trim().replace(/\/+$/,'');
+  try{const url=new URL(value.ttsBase);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error();}catch{errors.ttsBase='请输入不含账号、查询参数和片段的 HTTPS 服务地址。';}
+  value.ttsModel=String(value.ttsModel||meta.defaultModel||'').trim();
+  if(requireModel&&!value.ttsModel)errors.ttsModel='请填写或选择语音模型 ID。';
+  value.ttsProviderName=String(value.ttsProviderName||'').trim();
+  value.ttsModels=[...new Set((Array.isArray(value.ttsModels)?value.ttsModels:[]).concat(meta.models||[],value.ttsModel||[]).filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim()))];
+  value.ttsProfiles=value.ttsProfiles&&typeof value.ttsProfiles==='object'?value.ttsProfiles:{};
+  value.ttsProfiles[value.ttsProvider]={ttsProtocol:value.ttsProtocol,ttsBase:value.ttsBase,ttsModel:value.ttsModel,ttsModels:[...value.ttsModels]};
+ }
  if(page==='voicepolicy'){
   const keys=new Map();for(const key of Object.keys(DEFAULT_VOICES)){
    const id=value.defaultVoices?.[key];if(id===null&&key!=='narrator')continue;
-   const v=voices.find(v=>v.id===id),valid=typeof id==='string'&&(id.startsWith('preset:')?PRESETS.includes(id.slice(7)):!!v?.sample);
-   if(!valid){errors['defaultVoices.'+key]='音色已删除或缺少样本，请重新选择。';continue;}
+   const v=voices.find(v=>v.id===id),valid=typeof id==='string'&&(id.startsWith('preset:')?validPresetFor(id,value):!!v?.sample);
+   if(!valid){errors['defaultVoices.'+key]='音色已删除、不兼容当前引擎或缺少样本，请重新选择。';continue;}
    const identity=v?.sample?'sample:'+v.sample:id;
    if(keys.has(identity)){errors['defaultVoices.'+key]='默认角色请使用不同声线，或选择按通用规则匹配。';}else keys.set(identity,key);
   }
@@ -111,14 +153,31 @@ function validate(page,draft,voices=[],{requireModel=true}={}){
  return {value,errors,valid:!Object.keys(errors).length};
 }
 class Draft{
- constructor(page,settings,headers=[]){this.page=page;this.base=clone(settings);this.value=clone(settings);this.baseHeaders=clone(headers);this.credential={operation:'keep',key:'',...(page==='llm'?{headers:clone(headers)}:{})};this.revision=0;this.error='';this.errors={};this.result=null;this.saving=false;this.testing=false;}
+ constructor(page,settings,headers=[]){this.page=page;this.base=clone(settings);this.value=clone(settings);this.baseHeaders=clone(headers);this.credential={operation:'keep',key:'',...(['llm','mimo'].includes(page)?{headers:clone(headers)}:{})};this.revision=0;this.error='';this.errors={};this.result=null;this.saving=false;this.testing=false;}
  set(key,value){const before=JSON.stringify(this.value);if(key.startsWith('defaultVoices.'))this.value.defaultVoices[key.split('.')[1]]=value;else this.value[key]=value;if(before!==JSON.stringify(this.value)){this.revision++;this.errors={};this.error='';}}
  setCredential(operation,key=''){if(this.credential.operation!==operation||this.credential.key!==key){this.credential={...this.credential,operation,key};this.revision++;this.error='';this.errors={};}}
  setHeaders(headers){if(!same(this.credential.headers,headers)){this.credential.headers=clone(headers);this.revision++;this.error='';this.errors={};}}
+ switchTtsProvider(providerId,savedHeaders=[]){
+  if(this.page!=='mimo')return;
+  const current=this.value.ttsProvider||'mimo';
+  const nextMeta=ttsProviderMeta(providerId);
+  this.value.ttsProfiles=this.value.ttsProfiles&&typeof this.value.ttsProfiles==='object'?this.value.ttsProfiles:{};
+  this.value.ttsProfiles[current]={ttsProtocol:this.value.ttsProtocol,ttsBase:this.value.ttsBase,ttsModel:this.value.ttsModel,ttsModels:clone(this.value.ttsModels||[])};
+  const saved=this.value.ttsProfiles[nextMeta.id]||{};
+  this.value.ttsProvider=nextMeta.id;
+  this.value.ttsProviderName=nextMeta.id==='other'?'':nextMeta.name;
+  this.value.ttsProtocol=saved.ttsProtocol||nextMeta.protocol;
+  this.value.ttsBase=saved.ttsBase||nextMeta.base;
+  this.value.ttsModel=saved.ttsModel||nextMeta.defaultModel;
+  this.value.ttsModels=[...new Set([...(saved.ttsModels||[]),...(nextMeta.models||[]),this.value.ttsModel].filter(Boolean))];
+  this.baseHeaders=clone(savedHeaders||[]);
+  this.credential={operation:'keep',key:'',headers:clone(savedHeaders||[])};
+  this.revision++;this.errors={};this.error='';
+ }
  changes(){const patch={};for(const key of PAGE_KEYS[this.page]||[]){let value=this.value[key];if(typeof this.base[key]==='number'&&typeof value==='string'&&(['speakerThreshold','playbackSpeed'].includes(key)?/^(?:\d+(?:\.\d*)?|\.\d+)$/:/^\d+$/).test(value.trim()))value=Number(value);if(!same(this.base[key],value))patch[key]=clone(value);}return patch;}
- get dirty(){return !!Object.keys(this.changes()).length||this.credential.operation!=='keep'||this.page==='llm'&&!same(this.baseHeaders,this.credential.headers);}
+ get dirty(){return !!Object.keys(this.changes()).length||this.credential.operation!=='keep'||['llm','mimo'].includes(this.page)&&!same(this.baseHeaders,this.credential.headers);}
  reset(){for(const key of PAGE_KEYS[this.page]||[])this.value[key]=clone(DEFAULTS[key]);this.revision++;this.errors={};this.error='';}
 }
 function requestTimeoutMs(settings={}){return ((integer(settings.connectTimeoutSeconds,5,120)??30)+(integer(settings.responseTimeoutSeconds,30,600)??240)+30)*1000;}
-return {VERSION,PROTOCOLS,PROVIDERS,PRESETS,DEFAULTS,DEFAULT_VOICES,PAGE_KEYS,SPLIT_RULES,clone,same,integer,normalize,validate,validateHeaders,Draft,requestTimeoutMs};
+return {VERSION,PROTOCOLS,PROVIDERS,TTS_PROVIDERS,TTS_PROTOCOLS,PRESETS,DEFAULTS,DEFAULT_VOICES,PAGE_KEYS,SPLIT_RULES,ttsProviderMeta,defaultVoicesFor,validPresetFor,clone,same,integer,normalize,validate,validateHeaders,Draft,requestTimeoutMs};
 });

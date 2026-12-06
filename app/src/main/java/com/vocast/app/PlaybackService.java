@@ -47,6 +47,7 @@ public class PlaybackService extends Service {
     public static final String ACTION_SLEEP = "sleep";
     public static final String ACTION_PROMPT = "playback_prompt";
     public static final String ACTION_WAIT = "wait";
+    public static final String ACTION_FINISH = "finish";
 
     public interface PlaybackEventListener {
         void onPlaybackEvent(String action, long value, String audioId);
@@ -61,6 +62,7 @@ public class PlaybackService extends Service {
     private static volatile boolean prepared = false;
     private boolean playWhenPrepared = true;
     private boolean waitingForProduction = false;
+    private boolean awaitingNextSegment = false;
     private static MediaSession mediaSession;
     private static String currentAudioId = "";
     private static String chapterTitle = "";
@@ -152,6 +154,13 @@ public class PlaybackService extends Service {
     private long lastCompletionAt;
     private long segmentStartAt;
     private Runnable segmentStartRunnable;
+    private final Runnable segmentTransitionTimeoutRunnable = () -> {
+        if (!awaitingNextSegment) return;
+        awaitingNextSegment = false;
+        syncWakeLock();
+        updatePlaybackState();
+        updateNotification();
+    };
     private final PlaybackPromptGate promptGate = new PlaybackPromptGate();
     private final Runnable promptRunnable = this::startPlaybackPrompt;
     private static long sleepUntil=0;
@@ -302,8 +311,18 @@ public class PlaybackService extends Service {
                     String expectedWaitAudioId = intent.getStringExtra("expectedAudioId");
                     if ((expectedWaitAudioId == null || expectedWaitAudioId.isEmpty() || expectedWaitAudioId.equals(currentAudioId))
                             && lastCompletionAt > 0 && player != null && prepared && !player.isPlaying()) {
+                        clearAwaitingNextSegment();
                         waitingForProduction = true;
                         if (playWhenPrepared) registerNoisyReceiver();
+                        updatePlaybackState();
+                        updateNotification();
+                    }
+                    break;
+                case ACTION_FINISH:
+                    String expectedFinishAudioId = intent.getStringExtra("expectedAudioId");
+                    if (awaitingNextSegment && (expectedFinishAudioId == null || expectedFinishAudioId.isEmpty() || expectedFinishAudioId.equals(currentAudioId))) {
+                        clearAwaitingNextSegment();
+                        syncWakeLock();
                         updatePlaybackState();
                         updateNotification();
                     }
@@ -370,6 +389,7 @@ public class PlaybackService extends Service {
         saveProgress();
         long previousCompletion = currentAudioId.equals(intent.getStringExtra("previousAudio")) ? lastCompletionAt : 0;
         cancelSegmentStart();
+        clearAwaitingNextSegment();
         cancelPlaybackPrompt();
         waitingForProduction = false;
         lastCompletionAt = 0;
@@ -444,6 +464,13 @@ public class PlaybackService extends Service {
                 progressCompleted = progressSegmentId < 0;
                 saveProgress();
                 lastCompletionAt = SystemClock.elapsedRealtime();
+                if (progressSegmentId >= 0 && playWhenPrepared) {
+                    awaitingNextSegment = true;
+                    handler.removeCallbacks(segmentTransitionTimeoutRunnable);
+                    handler.postDelayed(segmentTransitionTimeoutRunnable, 1500);
+                } else {
+                    clearAwaitingNextSegment();
+                }
                 updatePlaybackState();
                 updateNotification();
                 notifyClientEvent("completion", durationMs);
@@ -451,6 +478,7 @@ public class PlaybackService extends Service {
             player.setOnErrorListener((mp, what, extra) -> {
                 if (mp != player) return true;
                 cancelSegmentStart();
+                clearAwaitingNextSegment();
                 prepared = false;
                 player = null;
                 mp.release();
@@ -484,6 +512,11 @@ public class PlaybackService extends Service {
         } else if ("schedule".equals(op)) {
             String expected = intent.getStringExtra("expectedAudioId");
             if (expected == null || !canPlayPrompt(expected)) return;
+            if (awaitingNextSegment && !waitingForProduction) {
+                clearAwaitingNextSegment();
+                updatePlaybackState();
+                updateNotification();
+            }
             cancelPlaybackPrompt();
             promptGate.arm(token, expected, lastCompletionAt);
             registerNoisyReceiver();
@@ -532,6 +565,11 @@ public class PlaybackService extends Service {
         catch (Exception ignored) { cancelPlaybackPrompt(); }
     }
 
+    private void clearAwaitingNextSegment() {
+        awaitingNextSegment = false;
+        handler.removeCallbacks(segmentTransitionTimeoutRunnable);
+    }
+
     private void cancelSegmentStart() {
         if (segmentStartRunnable != null) handler.removeCallbacks(segmentStartRunnable);
         segmentStartRunnable = null;
@@ -577,6 +615,7 @@ public class PlaybackService extends Service {
 
     private void pausePlayback() {
         cancelSegmentStart();
+        clearAwaitingNextSegment();
         cancelPlaybackPrompt();
         playWhenPrepared = false;
         if (player != null && prepared && player.isPlaying()) {
@@ -591,6 +630,7 @@ public class PlaybackService extends Service {
 
     private void stopPlayback() {
         cancelSegmentStart();
+        clearAwaitingNextSegment();
         saveProgress();
         cancelPlaybackPrompt();
         waitingForProduction = false;
@@ -619,6 +659,7 @@ public class PlaybackService extends Service {
     private void seekToPosition(int posMs) {
         boolean wasPlaying = isPlaybackActive();
         cancelSegmentStart();
+        clearAwaitingNextSegment();
         cancelPlaybackPrompt();
         waitingForProduction = false;
         lastCompletionAt = 0;
@@ -668,14 +709,21 @@ public class PlaybackService extends Service {
     }
 
     private static boolean isPlaybackActive() {
-        return player != null && prepared && (player.isPlaying()
-                || activeService != null && activeService.playWhenPrepared
-                && (activeService.waitingForProduction || activeService.segmentStartRunnable != null));
+        return player != null && (
+                (prepared && player.isPlaying())
+                || (activeService != null && activeService.playWhenPrepared && (
+                        !prepared
+                        || activeService.waitingForProduction
+                        || activeService.segmentStartRunnable != null
+                        || activeService.awaitingNextSegment
+                ))
+        );
     }
 
     private void updatePlaybackState() {
         if (mediaSession == null) return;
         boolean isPlaying = isPlaybackActive();
+        boolean activelyDecoding = player != null && prepared && player.isPlaying();
         int state = isPlaying ? (waitingForProduction ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PLAYING) : (player != null ? (prepared ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_BUFFERING) : PlaybackState.STATE_STOPPED);
         long pos = mediaProgress.isStreaming() ? mediaProgress.position()
                 : player != null && prepared ? (pendingPosition != null ? pendingPosition : player.getCurrentPosition()) : 0;
@@ -693,7 +741,7 @@ public class PlaybackService extends Service {
 
         PlaybackState.Builder stateBuilder = new PlaybackState.Builder()
                 .setActions(actions)
-                .setState(state, pos, mediaProgress.isStreaming() || !isPlaying || waitingForProduction ? 0 : playbackSpeed, SystemClock.elapsedRealtime());
+                .setState(state, pos, mediaProgress.isStreaming() || !activelyDecoding || waitingForProduction ? 0 : playbackSpeed, SystemClock.elapsedRealtime());
 
         mediaSession.setPlaybackState(stateBuilder.build());
     }

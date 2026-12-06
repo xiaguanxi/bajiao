@@ -1,17 +1,24 @@
 package com.vocast.app;
 
 import java.net.URL;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Validation shared by saved model configurations and temporary draft tests. */
 final class ModelSettings {
     static final String[] FIELDS={"llmBase","llmModel","llmProtocol","llmProvider","llmProviderName","llmModels"};
+    static final String[] TTS_FIELDS={"ttsProvider","ttsProviderName","ttsProtocol","ttsBase","ttsModel","ttsModels"};
+    static final String MIMO_TTS_BASE="https://api.xiaomimimo.com/v1";
+    static final String MINIMAX_TTS_BASE="https://api.minimaxi.com/v1";
+
     static String base(String value) throws Exception {
         String base=value.trim().replaceAll("/+$", "");
         URL url=new URL(base);
@@ -28,35 +35,128 @@ final class ModelSettings {
         return (int)value*1000;
     }
     static boolean protocol(String value){return "openai".equals(value)||"responses".equals(value)||"anthropic".equals(value);}
+    static boolean ttsProviderValid(String value){return "mimo".equals(value)||"minimax".equals(value)||"other".equals(value);}
+    static boolean ttsProtocol(String value){return "mimo".equals(value)||"minimax_t2a".equals(value);}
+    static String ttsProvider(JSONObject settings){
+        if(settings==null)return "mimo";
+        String id=settings.optString("ttsProvider","mimo").trim();
+        return id.isEmpty()?"mimo":id;
+    }
+    static String ttsDefaultProtocol(String provider){
+        return "minimax".equals(provider)?"minimax_t2a":"mimo";
+    }
+    static String ttsDefaultBase(String provider){
+        if("minimax".equals(provider))return MINIMAX_TTS_BASE;
+        if("mimo".equals(provider))return MIMO_TTS_BASE;
+        return "";
+    }
+    static String ttsEffectiveBase(JSONObject settings) throws Exception {
+        String provider=ttsProvider(settings);
+        String raw=settings==null?"":settings.optString("ttsBase","").trim();
+        if(raw.isEmpty())raw=ttsDefaultBase(provider);
+        return base(raw);
+    }
     static String endpoint(JSONObject settings,boolean models) throws Exception {
         String root=base(settings.optString("llmBase")).replaceAll("/(chat/completions|responses|messages|models)$","");
         if(new URL(root).getPath().isEmpty()||("anthropic".equals(settings.optString("llmProtocol"))&&!root.matches(".*/v[0-9]+$")))root+="/v1";
         return root+(models?"/models":"anthropic".equals(settings.optString("llmProtocol"))?"/messages":"responses".equals(settings.optString("llmProtocol"))?"/responses":"/chat/completions");
     }
+    static String ttsEndpoint(JSONObject settings,String path) throws Exception {
+        String provider=ttsProvider(settings);
+        String proto=settings==null||settings.optString("ttsProtocol","").trim().isEmpty()?ttsDefaultProtocol(provider):settings.optString("ttsProtocol").trim();
+        if(!ttsProtocol(proto))throw new Exception("无效语音服务 API 格式");
+        String root=ttsEffectiveBase(settings).replaceAll("/(chat/completions|t2a_v2|files/upload|voice_clone|voice_design|audio/speech)$","");
+        if(new URL(root).getPath().isEmpty())root+="/v1";
+        String suffix=path==null?"":path.trim();
+        if(suffix.isEmpty())suffix="minimax_t2a".equals(proto)?"/t2a_v2":"/chat/completions";
+        if(!suffix.startsWith("/")||suffix.contains("..")||suffix.contains("://")||suffix.contains("?")||suffix.contains("#")||!suffix.matches("/[A-Za-z0-9_./-]+"))
+            throw new Exception("无效语音服务请求路径");
+        return root+suffix;
+    }
     static JSONArray headers(JSONArray rows) throws Exception {
         JSONArray result=new JSONArray();if(rows==null)return result;if(rows.length()>64)throw new Exception("自定义 Headers 最多添加 64 项");
         Set<String> names=new HashSet<>();
         for(int i=0;i<rows.length();i++){
-            JSONObject row=rows.getJSONObject(i);String name=row.getString("name").trim(),value=row.getString("value"),lower=name.toLowerCase(java.util.Locale.ROOT);
+            JSONObject row=rows.getJSONObject(i);String name=row.getString("name").trim(),value=row.getString("value"),lower=name.toLowerCase(Locale.ROOT);
             if(!name.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+"))throw new Exception("请填写有效的 Header 名称");
-            if(java.util.Arrays.asList("host","content-length","connection","transfer-encoding","upgrade","expect","trailer","te").contains(lower))throw new Exception("不能自定义 Host、连接或请求长度相关的 Header");
+            if(Arrays.asList("host","content-length","connection","transfer-encoding","upgrade","expect","trailer","te").contains(lower))throw new Exception("不能自定义 Host、连接或请求长度相关的 Header");
             if(!names.add(lower))throw new Exception("Header 名称不能重复（不区分大小写）");
             for(int j=0;j<value.length();j++){char c=value.charAt(j);if(c!='\t'&&(c<32||c==127||c>255))throw new Exception("Header 值不能包含换行、控制字符或非 HTTP 字符");}
             result.put(new JSONObject().put("name",name).put("value",value));
         }return result;
     }
+    static JSONObject ttsEntry(JSONObject keys,String provider){
+        String id=(provider==null||provider.trim().isEmpty())?"mimo":provider.trim();
+        JSONObject providers=keys==null?null:keys.optJSONObject("ttsProviders");
+        JSONObject entry=providers==null?null:providers.optJSONObject(id);
+        if(entry!=null)return entry;
+        if("mimo".equals(id)&&keys!=null&&!keys.optString("ttsKey").isEmpty()){
+            try{return new JSONObject().put("key",keys.optString("ttsKey")).put("base",MIMO_TTS_BASE);}catch(Exception ignored){}
+        }
+        return new JSONObject();
+    }
+    static boolean ttsConfigured(JSONObject keys,String provider){
+        JSONObject entry=ttsEntry(keys,provider);
+        return !entry.optString("key").isEmpty()||(entry.optJSONArray("headers")!=null&&entry.optJSONArray("headers").length()>0);
+    }
+    static boolean ttsKeyConfigured(JSONObject keys,String provider){
+        return !ttsEntry(keys,provider).optString("key").isEmpty();
+    }
+    static JSONArray ttsHeaders(JSONObject keys,String provider) throws Exception {
+        return headers(ttsEntry(keys,provider).optJSONArray("headers"));
+    }
+    static JSONObject ttsProvidersSummary(JSONObject keys) throws Exception {
+        JSONObject out=new JSONObject();
+        Set<String> ids=new LinkedHashSet<>(Arrays.asList("mimo","minimax"));
+        JSONObject stored=keys==null?null:keys.optJSONObject("ttsProviders");
+        if(stored!=null){for(Iterator<String> it=stored.keys();it.hasNext();)ids.add(it.next());}
+        for(String id:ids){
+            JSONObject entry=ttsEntry(keys,id);
+            JSONObject item=new JSONObject()
+                .put("configured",ttsConfigured(keys,id))
+                .put("keyConfigured",ttsKeyConfigured(keys,id))
+                .put("headers",headers(entry.optJSONArray("headers")));
+            if(!entry.optString("base").isEmpty())item.put("base",entry.optString("base"));
+            out.put(id,item);
+        }
+        return out;
+    }
     static Map<String,String> requestHeaders(JSONObject settings,JSONObject keys,boolean tts) throws Exception {
         Map<String,String> result=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);result.put("Content-Type","application/json");
-        String key=keys.optString(tts?"ttsKey":"llmKey");boolean anthropic=!tts&&"anthropic".equals(settings.optString("llmProtocol"));
+        if(tts){
+            String provider=ttsProvider(settings);
+            JSONObject entry=ttsEntry(keys,provider);
+            String key=entry.optString("key");
+            if(!key.isEmpty())result.put("Authorization","Bearer "+key);
+            JSONArray rows=headers(entry.optJSONArray("headers"));
+            for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);result.put(row.getString("name"),row.getString("value"));}
+            return result;
+        }
+        String key=keys.optString("llmKey");boolean anthropic="anthropic".equals(settings.optString("llmProtocol"));
         if(!key.isEmpty())result.put(anthropic?"x-api-key":"Authorization",anthropic?key:"Bearer "+key);
         if(anthropic)result.put("anthropic-version","2023-06-01");
-        if(!tts){JSONArray rows=headers(keys.optJSONArray("llmHeaders"));for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);result.put(row.getString("name"),row.getString("value"));}}
+        JSONArray rows=headers(keys.optJSONArray("llmHeaders"));
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);result.put(row.getString("name"),row.getString("value"));}
         return result;
     }
     static boolean configured(JSONObject keys){return !keys.optString("llmKey").isEmpty()||keys.optJSONArray("llmHeaders")!=null&&keys.optJSONArray("llmHeaders").length()>0;}
     static String redact(String message,JSONObject keys){
+        if(message==null||keys==null)return message;
         for(String name:new String[]{"llmKey","ttsKey"}){String value=keys.optString(name);if(!value.isEmpty())message=message.replace(value,"[已隐藏]");}
-        JSONArray rows=keys.optJSONArray("llmHeaders");if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);String value=row==null?"":row.optString("value");if(!value.isEmpty())message=message.replace(value,"[已隐藏]");}
+        message=redactHeaders(message,keys.optJSONArray("llmHeaders"));
+        JSONObject ttsProviders=keys.optJSONObject("ttsProviders");
+        if(ttsProviders!=null){
+            for(Iterator<String> it=ttsProviders.keys();it.hasNext();){
+                JSONObject entry=ttsProviders.optJSONObject(it.next());
+                if(entry==null)continue;
+                String key=entry.optString("key");if(!key.isEmpty())message=message.replace(key,"[已隐藏]");
+                message=redactHeaders(message,entry.optJSONArray("headers"));
+            }
+        }
+        return message;
+    }
+    private static String redactHeaders(String message,JSONArray rows){
+        if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);String value=row==null?"":row.optString("value");if(!value.isEmpty())message=message.replace(value,"[已隐藏]");}
         return message;
     }
     static JSONObject credentials(String provider,JSONObject settings,JSONObject change,JSONObject existing) throws Exception {
@@ -65,12 +165,12 @@ final class ModelSettings {
     static JSONObject credentials(String provider,JSONObject settings,JSONObject change,JSONObject existing,boolean requireModel) throws Exception {
         if(!"llm".equals(provider)&&!"tts".equals(provider))throw new Exception("无效模型类型");
         JSONObject next=new JSONObject(existing.toString());next.remove("_modelSave");
-        String field="llm".equals(provider)?"llmKey":"ttsKey",operation=change.optString("operation","keep");
-        if("replace".equals(operation)){
-            String key=change.optString("key").trim();if(key.isEmpty())throw new Exception("请填写 API Key");next.put(field,key);
-        }else if("clear".equals(operation))next.remove(field);
-        else if(!"keep".equals(operation))throw new Exception("无效密钥操作");
+        String operation=change.optString("operation","keep");
+        if(!"replace".equals(operation)&&!"clear".equals(operation)&&!"keep".equals(operation))throw new Exception("无效密钥操作");
         if("llm".equals(provider)){
+            if("replace".equals(operation)){
+                String key=change.optString("key").trim();if(key.isEmpty())throw new Exception("请填写 API Key");next.put("llmKey",key);
+            }else if("clear".equals(operation))next.remove("llmKey");
             String target=base(settings.optString("llmBase"));
             if(change.has("headers"))next.put("llmHeaders",headers(change.getJSONArray("headers")));
             boolean newHeaders=change.has("headers")&&next.getJSONArray("llmHeaders").length()>0;
@@ -80,19 +180,64 @@ final class ModelSettings {
             if(requireModel&&settings.optString("llmModel").trim().isEmpty())throw new Exception("请填写模型 ID");
             if(!protocol(settings.optString("llmProtocol")))throw new Exception("无效 API 格式");
             next.put("llmBase",target);
+            return next;
+        }
+        // Per-provider isolated TTS credentials
+        String ttsId=ttsProvider(settings);
+        if(!ttsProviderValid(ttsId))throw new Exception("无效语音服务提供商");
+        String proto=settings.optString("ttsProtocol","").trim();
+        if(proto.isEmpty())proto=ttsDefaultProtocol(ttsId);
+        if(!ttsProtocol(proto))throw new Exception("无效语音服务 API 格式");
+        String targetBase=ttsEffectiveBase(settings);
+        JSONObject providers=next.optJSONObject("ttsProviders");
+        if(providers==null){providers=new JSONObject();next.put("ttsProviders",providers);}
+        JSONObject prevEntry=ttsEntry(existing,ttsId);
+        JSONObject entry=new JSONObject(prevEntry.toString());
+        if("replace".equals(operation)){
+            String key=change.optString("key").trim();if(key.isEmpty())throw new Exception("请填写 API Key");entry.put("key",key);
+        }else if("clear".equals(operation))entry.remove("key");
+        if(change.has("headers"))entry.put("headers",headers(change.getJSONArray("headers")));
+        boolean hasPrevConfig=ttsConfigured(existing,ttsId);
+        boolean newHeaders=change.has("headers")&&entry.optJSONArray("headers")!=null&&entry.optJSONArray("headers").length()>0;
+        boolean freshHeaders=newHeaders&&!hasPrevConfig;
+        String prevBase=prevEntry.optString("base",ttsDefaultBase(ttsId));
+        if(hasPrevConfig&&!"replace".equals(operation)&&!("clear".equals(operation)&&newHeaders)&&!freshHeaders&&!prevBase.isEmpty()&&!targetBase.equals(prevBase))
+            throw new Exception("服务地址已改变，请填写对应密钥");
+        entry.put("base",targetBase);
+        providers.put(ttsId,entry);
+        // Keep legacy top-level ttsKey mirrored with MiMo for backward compatibility.
+        if("mimo".equals(ttsId)){
+            String mimoKey=entry.optString("key");
+            if(mimoKey.isEmpty())next.remove("ttsKey");else next.put("ttsKey",mimoKey);
         }
         return next;
     }
     static JSONObject apply(String provider,JSONObject previous,JSONObject patch) throws Exception {
         JSONObject next=new JSONObject(previous.toString());
+        String[] allowed="llm".equals(provider)?FIELDS:"tts".equals(provider)?TTS_FIELDS:null;
+        if(allowed==null)throw new Exception("无效模型类型");
         for(Iterator<String> it=patch.keys();it.hasNext();){String key=it.next();
-            if(!"llm".equals(provider)||!java.util.Arrays.asList(FIELDS).contains(key))throw new Exception("无效模型配置字段");
+            if(!Arrays.asList(allowed).contains(key))throw new Exception("无效模型配置字段");
             next.put(key,patch.get(key));
         }
         if("llm".equals(provider)){
             next.put("llmBase",base(next.optString("llmBase")));next.put("llmModel",next.optString("llmModel").trim());next.put("llmUserConfigured",true);
-            if(!java.util.Arrays.asList("other","openai","anthropic","minimax","mimo").contains(next.optString("llmProvider","other")))throw new Exception("无效提供商");
-            JSONArray models=next.optJSONArray("llmModels");if(models!=null){Set<String> ids=new java.util.LinkedHashSet<>();for(int i=0;i<models.length();i++){String id=models.getString(i).trim();if(!id.isEmpty())ids.add(id);}if(!next.optString("llmModel").isEmpty())ids.add(next.optString("llmModel"));next.put("llmModels",new JSONArray(ids));}
+            if(!Arrays.asList("other","openai","anthropic","minimax","mimo").contains(next.optString("llmProvider","other")))throw new Exception("无效提供商");
+            JSONArray models=next.optJSONArray("llmModels");if(models!=null){Set<String> ids=new LinkedHashSet<>();for(int i=0;i<models.length();i++){String id=models.getString(i).trim();if(!id.isEmpty())ids.add(id);}if(!next.optString("llmModel").isEmpty())ids.add(next.optString("llmModel"));next.put("llmModels",new JSONArray(ids));}
+        }else{
+            String ttsId=ttsProvider(next);
+            if(!ttsProviderValid(ttsId))throw new Exception("无效语音服务提供商");
+            next.put("ttsProvider",ttsId);
+            String proto=next.optString("ttsProtocol","").trim();
+            if(proto.isEmpty())proto=ttsDefaultProtocol(ttsId);
+            if(!ttsProtocol(proto))throw new Exception("无效语音服务 API 格式");
+            next.put("ttsProtocol",proto);
+            next.put("ttsBase",ttsEffectiveBase(next));
+            String model=next.optString("ttsModel","").trim();
+            if(model.isEmpty())model="minimax_t2a".equals(proto)?"speech-2.8-hd":"mimo-v2.5-tts";
+            next.put("ttsModel",model);
+            JSONArray models=next.optJSONArray("ttsModels");
+            if(models!=null){Set<String> ids=new LinkedHashSet<>();for(int i=0;i<models.length();i++){String id=models.getString(i).trim();if(!id.isEmpty())ids.add(id);}ids.add(model);next.put("ttsModels",new JSONArray(ids));}
         }
         return next;
     }

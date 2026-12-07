@@ -1,9 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const V=require('../app/src/main/assets/core.js'),{Controller,TEXT}=require('../app/src/main/assets/playback-prompts.js');
 test('native quiet interval starts at completion and rejects obsolete prompt tokens',()=>{
- const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),jdk=process.env.JAVA_HOME||path.resolve('.tools',fs.readdirSync('.tools').find(n=>n.startsWith('jdk-'))),out=path.resolve('artifacts/playback-prompts-20261015/java');fs.mkdirSync(out,{recursive:true});
- execFileSync(path.join(jdk,'bin/javac.exe'),['-encoding','UTF-8','-d',out,'app/src/main/java/com/vocast/app/PlaybackPromptGate.java','tests/PlaybackPromptGateTest.java']);
- assert.match(execFileSync(path.join(jdk,'bin/java.exe'),['-cp',out,'com.vocast.app.PlaybackPromptGateTest'],{encoding:'utf8'}),/PASS native prompt/);
+ const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),ext=process.platform==='win32'?'.exe':'';
+ const toolsJdk=fs.existsSync('.tools')&&fs.readdirSync('.tools').find(n=>n.startsWith('jdk-'));
+ const jdk=process.env.JAVA_HOME||(toolsJdk?path.resolve('.tools',toolsJdk):'');
+ const bin=name=>jdk?path.join(jdk,'bin',name+ext):name+ext;
+ const out=path.resolve('artifacts/playback-prompts-20261015/java');fs.mkdirSync(out,{recursive:true});
+ execFileSync(bin('javac'),['-encoding','UTF-8','-d',out,'app/src/main/java/com/vocast/app/PlaybackPromptGate.java','tests/PlaybackPromptGateTest.java']);
+ assert.match(execFileSync(bin('java'),['-cp',out,'com.vocast.app.PlaybackPromptGateTest'],{encoding:'utf8'}),/PASS native prompt/);
 });
 async function setup(){const e=new V.Engine({saveState:async()=>{}}),b=await e.addBook('提示语','第一章\n正文。'),calls=[],tts=[];e.synthesize=async(text,voice,style,options)=>{tts.push({text,voice,style,options});return {id:'prompt-'+tts.length+'.wav',duration:4,rawAudioIds:['raw-'+tts.length+'.wav']};};const p=new Controller({engine:e,call:async(action,payload)=>{calls.push({action,...payload});}});return {e,b,p,calls,tts};}
 test('narrator prompt cache survives reload and is protected from audio cleanup',async()=>{

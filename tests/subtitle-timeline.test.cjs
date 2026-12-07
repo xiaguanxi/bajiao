@@ -31,7 +31,11 @@ test('new chapter merges and single-line regeneration replace the timeline toget
  assert.equal(await e.regenerateSegment('b','c',0),true);assert.equal(c.audio,'remade');assert.equal(c.audioTimeline.audio,'remade');assert.equal(c.audioTimeline.parts[0].audio,'replacement');
 });
 test('native reconstruction agrees with merge offsets across PCM formats',()=>{
- const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),jdk=path.resolve('.tools/jdk-17.0.18+8'),out=path.resolve('artifacts/subtitle-timeline/java');fs.mkdirSync(out,{recursive:true});
- execFileSync(path.join(jdk,'bin/javac.exe'),['-encoding','UTF-8','-cp','.tools/json.jar','-d',out,'app/src/main/java/com/vocast/app/AudioFiles.java','tests/AudioPacingTest.java','tests/AudioTimelineTest.java']);
- assert.match(execFileSync(path.join(jdk,'bin/java.exe'),['-Xmx64m','-cp',out+path.delimiter+path.resolve('.tools/json.jar'),'com.vocast.app.AudioTimelineTest'],{encoding:'utf8'}),/PASS native timeline/);
+ const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),ext=process.platform==='win32'?'.exe':'';
+ const toolsJdk=fs.existsSync('.tools')&&fs.readdirSync('.tools').find(n=>n.startsWith('jdk-'));
+ const jdk=process.env.JAVA_HOME||(toolsJdk?path.resolve('.tools',toolsJdk):'');
+ const bin=exe=>jdk?path.join(jdk,'bin',exe+ext):exe+ext;
+ const json=process.env.JSON_JAR||path.resolve('.tools/json.jar'),out=path.resolve('artifacts/subtitle-timeline/java');fs.mkdirSync(out,{recursive:true});
+ execFileSync(bin('javac'),['-encoding','UTF-8','-cp',json,'-d',out,'app/src/main/java/com/vocast/app/AudioFiles.java','tests/AudioPacingTest.java','tests/AudioTimelineTest.java']);
+ assert.match(execFileSync(bin('java'),['-Xmx64m','-cp',out+path.delimiter+json,'com.vocast.app.AudioTimelineTest'],{encoding:'utf8'}),/PASS native timeline/);
 });

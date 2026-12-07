@@ -1,10 +1,53 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+}
+
 android {
     // Keep the installed identity and native namespace so existing libraries,
     // encrypted credentials and launcher shortcuts survive the 芭蕉 rename.
     namespace 'com.vocast.app'
     compileSdk 35
-    defaultConfig { applicationId 'com.vocast.app'; minSdk 26; targetSdk 35; versionCode 108; versionName '0.8.38'; testInstrumentationRunner 'com.vocast.app.NotificationTestRunner' }
-    buildTypes { debug { debuggable true }; release { minifyEnabled false } }
-    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+
+    defaultConfig {
+        applicationId 'com.vocast.app'
+        minSdk 26
+        targetSdk 35
+        versionCode project.hasProperty('bajiaoVersionCode') ? project.property('bajiaoVersionCode').toInteger() : 108
+        versionName project.hasProperty('bajiaoVersionName') ? project.property('bajiaoVersionName').toString() : '0.8.38'
+        testInstrumentationRunner 'com.vocast.app.NotificationTestRunner'
+    }
+
+    def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+    def keystorePass = System.getenv('KEYSTORE_PASSWORD')
+    def keyAliasVal = System.getenv('KEY_ALIAS')
+    def keyPassVal = System.getenv('KEY_PASSWORD')
+    def hasReleaseSigning = keystorePath && new File(keystorePath).exists() && keystorePass && keyAliasVal && keyPassVal
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(keystorePath)
+                storePassword keystorePass
+                keyAlias keyAliasVal
+                keyPassword keyPassVal
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
 }

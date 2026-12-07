@@ -59,7 +59,7 @@ jobs:
           sha256sum "dist/bajiao-debug-${SHORT_SHA}.apk" > "dist/bajiao-debug-${SHORT_SHA}.apk.sha256"
 
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bajiao-debug-apk
           path: dist/

@@ -1,8 +1,8 @@
-# 设置与配置清单（0.8.34）
+# 设置与配置清单（v0.8.38+）
 
-底部「设置」提供分类入口和已保存配置摘要。十个表单各自维护草稿，统一显式保存；「帮助与关于」提供分主题的操作指引，「管理音频」保留统计与清理操作。
+[返回项目首页](../README.md) · [开发指南](DEVELOPMENT.md) · [更新记录](CHANGELOG.md)
 
-设置页问号与「帮助与关于」共用 `settings-help.js` 中的本地 Markdown：小标题、步骤、列表、重点和示例均按用户的选择与操作编写。帮助弹窗正文独立滚动、关闭按钮保持可见；关闭后回到原草稿。帮助首页按主题折叠，后台更新保留展开状态。固定模型编号、密钥存储实现和算法阈值不再出现在用户帮助中。
+底部「设置」提供分类入口与当前生效配置摘要。十个设置页各自维护隔离草稿，统一显式保存；「帮助」与各页右上角问号共用 `settings-help.js` 中的离线 Markdown；「管理音频」提供存储占比可视化与一键清理操作。
 
 ## 配置清单
 
@@ -10,70 +10,44 @@
 
 | 分组／页面 | 配置、范围与默认值 |
 | --- | --- |
-| 模型服务／语言模型 | 提供商与名称、API 格式（OpenAI Chat Completions／OpenAI Responses／Anthropic Messages）、HTTPS 接口地址、API Key、自定义 Headers、模型列表与当前模型。模型可手动添加或自动获取，地址与模型初始留空；支持草稿测试。 |
-| 模型服务／语音引擎 | MiMo API Key、草稿测试合成与试听；「没有 API Key？免费获取」打开本页图文帮助，提供中国官网申请入口与注册、创建密钥、返回保存三步说明。 |
+| 模型服务／语言模型 | 顶部横向快捷切换条 + 分组选择器（国内常用 / 国际与聚合 / 自定义服务）。内置 10 家预设（DeepSeek、通义千问/百炼、智谱 GLM、Kimi、MiniMax、MiMo、OpenAI、Anthropic、Google Gemini、OpenRouter），选厂商填 API Key 即用；模型以紧凑胶囊展示并支持手动输入与自动获取；接口地址（含多区域节点快捷切换）、API 格式（OpenAI Chat Completions / OpenAI Responses / Anthropic Messages）与自定义 Headers 收拢在「高级设置」折叠区。支持保存**多套自定义服务**（`other` + `custom_*`）自由切换与删除。 |
+| 模型服务／语音引擎 | 内置 **MiMo** 与 **MiniMax（T2A v2）**，按引擎独立加密保存 API Key、自定义 Headers 与配置档案（`ttsProfiles`）。MiniMax 支持切换国内/海外地址与语音模型（默认 `speech-2.8-hd`）；提供图文获取 Key 指引与草稿试听合成。 |
 | 制作／制作模式与识别 | 快速／导演，默认导演；不确定说话人使用旁白／人工确认，默认旁白；高级区：置信度 0–1，默认 0.5；角色别名自动合并／人工确认，默认自动。 |
-| 制作／音色分配 | 匹配与设计音色自动采用／先确认，默认自动；自动匹配 MiMo 预设默认关闭；默认旁白白桦、男主苏打、女主冰糖，可选个人音色，主角可选按通用规则匹配。 |
-| 制作／网络与并发 | 仅 Wi-Fi 默认关闭；同时制作 1–3 章，默认 1；全局语音并发 1–4，默认 2。高级区：连接超时 5–120 秒，默认 30；响应超时 30–600 秒，默认 240；仅接受整数。并发值为上限，继续受模型限流和克隆串行约束。 |
-| 制作／失败与重试 | LLM、TTS 各自设置追加重试 0–9007199254740991 次，各默认 3；首次请求不计入，0 为不自动重试。只在发生可重试的异常时自动重试；次数用尽或异常不可重试时转人工。TTS 的请求异常和音频异常共用同一计数。TTS 句子审核不通过可选直接跳过或用户确认，默认用户确认。 |
+| 制作／音色分配 | 匹配与设计音色自动采用／先确认，默认自动；自动匹配当前引擎预设默认关闭；新书默认旁白／男主／女主按语音引擎独立记录（`defaultVoicesByProvider`），可选当前引擎预设或个人音色，主角可选按通用规则匹配。 |
+| 制作／网络与并发 | 仅 Wi-Fi 默认关闭；同时制作 1–3 章，默认 1；全局语音并发 1–4，默认 2。高级区：连接超时 5–120 秒，默认 30；响应超时 30–600 秒，默认 240；仅接受整数。 |
+| 制作／失败与重试 | LLM、TTS 各自设置追加重试次数（非负整数，默认 3，0 表示不自动重试）；TTS 句子审核不通过可选直接跳过或用户确认（默认用户确认）。 |
 | 阅读与播放／播放设置 | 倍速 0.5–3，默认 1；自动预制作默认开启；提前 1–3 章，默认 2；关闭开关保留章数。 |
-| 阅读与播放／阅读显示 | 字号 16／18／20／22／24 px，默认 16；行距 1.6／1.9／2.2，默认 1.6；编辑时仅更新样本文字。 |
-| 导入与存储／新书导入 | 默认自动识别，可选已有内置切章规则或自定义模板；自定义必须填写模板，例如「第*章」。编码和预览仍在导入流程中选择。 |
-| 导入与存储／音频存储 | 完播自动释放默认关闭；保留最近 0–3 章，默认 2；开启或扩大自动释放范围时再次确认。通过「管理音频」进入统计与手动清理。 |
+| 阅读与播放／阅读显示 | 外观主题（跟随系统 / 浅色 / 夜读，默认跟随系统，同步系统栏与启动窗）；字号 16 / 18 / 20 / 22 / 24 px，默认 16；行距 1.6 / 1.9 / 2.2，默认 1.6；附实时阅读预览。 |
+| 导入与存储／新书导入 | 默认自动识别，可选内置切章规则或自定义模板（`*` 代表章号）。 |
+| 导入与存储／音频存储 | 完播自动释放默认关闭；保留最近 0–3 章，默认 2；开启或扩大自动释放范围时二次确认；可进入「管理音频」查看占比与手动清理。 |
 
-采样温度、Token 预算、实验流水线、静音处理和龙套复用阈值继续由程序管理。
+## 保存、测试与隔离机制
 
-## 保存、测试与作用范围
+- **草稿隔离与就地反馈**：未修改时保存按钮禁用，改回原值自动恢复干净态；语言模型页将「测试连接」与「保存设置」并排停靠在底栏，保存成功后按钮原地短暂显示 `✓ 已保存`，顶部居中弹出轻量胶囊提示（1.8 秒自动淡出，绝不遮挡操作栏）。
+- **按提供商独立加密存储**：
+  - LLM 与 TTS 分别在 `SecretStore` 加密 Vault 中以 `llmProviders[id]` 和 `ttsProviders[id]` 按厂商隔离保存 `key`、`headers` 与 `base`，公开配置中以 `llmProfiles` / `ttsProfiles` 保存各厂商模型与地址，切换厂商不会丢失其他厂商密钥或模型列表。
+  - 同一提供商修改接口地址时，仍强制要求填写对应密钥或显式清除旧密钥并改用新 Headers，防止旧密钥被误发往新域名。
+  - 删除自定义 LLM 服务时，通过 `deleteProviders` 与设置保存原子提交，同步清理 Vault 中的孤儿密钥。
+- **凭据安全与脱敏**：API Key 与自定义 Headers 仅存于草稿凭据和 AndroidKeyStore AES-GCM 加密存储，不进入书库快照；`ModelSettings.redact()` 遍历脱敏所有 `llmProviders` 与 `ttsProviders` 的密钥及 Header 值。
+- **测试不落盘**：草稿测试（连接测试 / 合成试听 / 自动获取模型）仅使用临时凭据与当前表单配置，不写入磁盘；修改表单后旧测试结果立即失效。
 
-- 没有改动时禁用保存；数值改回原值后取消未保存状态。非模型页可恢复本页默认值，保存后生效。
-- 顶部返回、Android 返回和底部导航统一提供保存并离开／放弃修改／继续编辑。保存失败保留草稿，保存期间锁定字段，后台刷新和网络事件不替换正在编辑的表单。
-- 测试使用当前地址、协议、模型、密钥及超时，不写入配置或凭据；临时密钥只参与当次请求。修改相关字段后旧测试结果失效，测试失败不会丢弃输入。
-- API Key 留空为保留；清除是独立操作，保存后执行。服务地址改变必须填写对应密钥，或显式清除旧密钥并提供新 Headers。公开配置和加密凭据全部提交成功才报告保存成功。
-- 自定义 Headers 支持增删和编辑，覆盖同名默认值，名称不区分大小写；拒绝重复名称、换行注入及 Host／Content-Length 等传输字段。Header 值仅放在草稿凭据及加密存储中，不进入书库快照；正式请求、草稿测试和模型列表获取共用同一套认证与错误脱敏。
-- 模型自动获取使用当前草稿访问模型列表，不要求先填写模型 ID；兼容 Anthropic 分页，失败时可手动添加。获取期间配置改变后丢弃过期结果，选中的模型保存后才生效。
-- 协议与模型列表参考：[OpenAI Responses](https://developers.openai.com/api/docs/guides/migrate-to-responses)、[OpenAI 模型列表](https://developers.openai.com/api/reference/resources/models/methods/list)、[Anthropic API](https://platform.claude.com/docs/en/api/overview) 与 [Anthropic 模型列表](https://platform.claude.com/docs/en/api/models/list)。
-- 新书在导入时保存 `voiceDefaults` 独立快照。全局修改不改变旧书；已有角色绑定优先。默认方案仍检查不同 ID 共用样本的声线冲突。
-- 删除个人音色时列出全局及书籍默认方案引用；保留失效引用便于修复。后续未绑定主角回到通用匹配，旁白缺失回退白桦，已有章节成品保留。
-- 阅读及听书入口复用同一表单，返回保留书籍／章节上下文；批量制作返回保留选章。倍速滑块、播放、暂停与睡眠定时继续即时执行。
+## 实现与兼容迁移
 
-## 实现与迁移
+- **`settingsVersion = 5`**：
+  - `llm-providers.js` 承担协议适配（`openai` / `responses` / `anthropic`）与 10 家内置厂商声明式注册表及 `quirks` 覆写（如 `deepseek-reasoner` / `o3` 省略 `temperature`、MiMo 使用 `max_completion_tokens` 与 `json_object`）。
+  - 老用户从单套 LLM 配置升级时，自动保留原有 `llmProvider: 'other'`、`llmBase`、`llmModel`、顶层 `llmKey` 与 `llmHeaders`（`ModelSettings.llmEntry()` 兼容回退读取并在保存时平滑迁移至 `llmProviders`）。
+  - `ModelSettings.java` 解除硬编码 LLM 提供商白名单，改用格式校验 `[a-z0-9][a-z0-9_-]{0,31}`，同时严格维持协议白名单与 HTTPS 无凭据 URL 校验。
+  - `saveModelConfiguration` 与章节保存队列串行，原生层用加密事务日志（`_modelSave`）保障失败回滚与崩溃恢复。
 
-- `settings-model.js`：默认值、版本、校验、归一化、页面字段白名单及深拷贝草稿；`settings-ui.js`／`settings-ui.css`：分类、表单、选择弹窗、帮助及离开保护；主应用接入现有路由。
-- 持久化 `settingsVersion=4`。旧单模型 ID 迁移为模型列表并保留当前选择、地址与协议。旧 `mode=auto` 迁移为三项自动策略，旧手动迁移为三项人工策略；之后各项独立。非枚举旧接口兼容历史调用，新快照不再写入 `mode`。
-- `llmRetries`、`ttsRetries` 分别保存 LLM 和 TTS 的追加重试次数。旧 `retries` 同时迁移给两者，已保存的新字段优先；例如旧值 2 迁移为 LLM 2、TTS 2。移除旧 `qualityAutoRetry`、`qualityConfirmRetry`。独立字段 `ttsContentRejectedMode` 控制 TTS 句子审核拒绝：`skip` 直接跳过，`review` 用户确认（默认），不影响其他异常的处理。
-- 每句 TTS 的请求异常、可重试的音频异常与拆分片段共用追加重试预算，暂停和重启不重置；明确的手动重新合成／失败任务继续开始新的预算。质量待处理句子不会因普通继续或重新联网而再次调用服务。鉴权、余额或额度不足、参数和本地保存错误直接转人工；TTS 句子审核拒绝按独立设置直接跳过或转用户确认，标注页和朗读设置均支持手动跳过，朗读设置可取消跳过。跳过保留原文及已完成音频，章节合并排除跳过的句子，全章跳过时不生成空音频；LLM 不在内容拒绝后自动缩批或删除上下文再请求。安全的本地修复与已有成品保护保持有效。
-- 顶层 `playbackSpeed` 迁移到 `settings.playbackSpeed` 并删除顶层副本。已有重试、阈值、并发和阅读偏好保持有效值。
-- 已使用旧主角识别方案的书继承原固定默认音色；更早的书保留原行为。配置迁移只处理设置和书籍头信息，不加载章节正文。
-- `ModelSettings.java` 统一原生模型参数校验；`testModelConfiguration` 使用临时凭据，共用正式网络请求与错误处理。连接和响应超时贯通原生，桥接等待为两项超时之和再加 30 秒。
-- `saveModelConfiguration` 与章节保存队列串行，字段提交限于当前页面修改项。原生用加密事务记录及原子清单写入处理失败回滚和中断恢复。
-- 沿用应用 ID `com.vocast.app`、签名和 Android Keystore 别名 `vocast-config`。同时修复一处旧 WebView 无法解析的空值赋值语法，保持原逻辑。
+## 常用验证命令
 
-## 验收与复现
+```bash
+# 运行全部 27 套 Node 单元测试（含 llm-providers / settings-model / tts-adapters）
+npm run test:unit
 
-| 验收范围 | 验证方式与结果 |
-| --- | --- |
-| 0.8.34 用户帮助 | 十个主题在 320／393／768 宽度、横屏共 40 项布局检查通过；设置交互和 481 项可用回归通过。覆盖 Markdown、正文滚动、关闭、草稿、焦点、Android 返回、帮助目录展开和持续播放；没有真实收费调用，未做真机安装。报告位于 `artifacts/settings-help/`。 |
-| 0.8.32 重试调整 | 480 项可用回归通过，包含 13 项新检查：独立次数、混合异常共用预算、0 次、迁移、耗尽转人工、不可重试的 LLM 拒绝不缩批重发、暂停／恢复、重启及旧成品保护。请求与设置界面、播放栏下 40 项滚动和 13 项阅读定位回归通过；没有真实收费调用。APK、签名、构建与验收记录位于 `artifacts/provider-retries/`；本版没有连接设备，未做真机安装。 |
-| 0.8.29 配置重建基线 | 467 项可用 `.test.cjs` 回归通过，包含新增 19 项设置测试与三种策略全部 8 种组合；延续 README 中已记录的三个过期界面脚本排除项。以下原生与设备记录为该基线验收。 |
-| 原生校验 | `ModelSettingsTest.java` 29 项检查通过：超时范围、密钥保留／替换／清除、地址关联及字段隔离。 |
-| 原生事务 | Android 仪器测试 26 项检查通过：真实 Keystore 加密、保存、失败回滚、中断恢复、草稿测试不写入、章节延迟读取不受影响；使用独立测试目录和偏好文件。 |
-| 配置界面 | `settings-redesign-ui.cjs` 使用真实前端和模拟桥接，覆盖草稿、校验、保存失败、保存期间保护、测试期间修改、模型与密钥操作、阅读／播放入口、默认音色及存储确认；320／393／768 宽度、横屏、长模型名、迷你播放器、帮助与重启。 |
-| 关联界面 | 请求重试、阅读显示、音色筛选和试听回归通过；没有真实收费请求。 |
-| Android 升级 | Android 11／API 30、出厂 WebView 83，从 0.8.2 覆盖安装；2 本书、303 章、角色绑定和章节引用保留，6 个音频文件 SHA-256 一致。原生返回、键盘、前后台、临时密钥和批量选章上下文通过。 |
-| 构建与包 | `assembleDebug`、`assembleDebugAndroidTest`、`lintDebug` 通过；签名、版本、应用 ID 和包内静态资源一致性见包检查报告。 |
-
-日志、截图与机器可读报告位于 `artifacts/settings-redesign/`。调试安装包为 `artifacts/Bajiao-0.8.29-settings-redesign.apk`，版本号 99；通用调试包同步至 `artifacts/Bajiao-debug.apk`。本轮没有调用真实收费模型，未测试真实手机或服务商线上响应；网络成功响应由前端固定样本验证，原生使用本地失败请求验证隔离与错误处理。
-
-常用复现命令：
-
-```powershell
-node --test tests/settings-model.test.cjs
-node --test tests/provider-retries.test.cjs tests/request-retries.test.cjs tests/model-limits.test.cjs
-node tests/request-retries-ui.cjs
+# 运行设置与多提供商 Playwright UI 回归
+node tests/llm-provider-presets-ui.cjs
+node tests/model-connection-ui.cjs
 node tests/settings-redesign-ui.cjs
-./scripts/build.ps1
-# 模拟器已备份原数据、安装测试 APK 后，运行隔离原生事务检查：
-./.tools/android-sdk/platform-tools/adb.exe shell am instrument -w -e settings true com.vocast.app.test/com.vocast.app.NotificationTestRunner
+node tests/settings-scroll-ui.cjs
 ```
-
-设备升级用例依赖本轮保存的 `upgrade-before.json` 和音频哈希，使用 Android 触摸、键盘及返回事件操作，CDP 仅观察状态；不要对未备份的真实书库直接运行。

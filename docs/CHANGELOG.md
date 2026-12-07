@@ -6,6 +6,20 @@
 
 历史 APK、报告和音频路径指向本地 `artifacts/` 归档，这些产物不随 Git 仓库分发。
 
+## 2026-12-07 多 LLM 开箱即用、多套自定义、二级页纸墨重做与 CI 流水线（开发中）
+
+- **可插拔 LLM 架构与 10 家内置预设**：新增 `llm-providers.js`，将协议层（OpenAI Chat Completions / OpenAI Responses / Anthropic Messages）与提供商注册表正交解耦；内置 DeepSeek、通义千问（百炼）、智谱 GLM、Kimi（Moonshot）、MiniMax、MiMo、OpenAI、Anthropic、Google Gemini、OpenRouter 共 10 家常用提供商，选中即预填官方地址、协议与推荐模型，**只需填 API Key 即可使用**。同时支持保存**多套自定义中转站/私有网关**（`other` + `custom_*`）自由切换与删除。
+- **按提供商独立加密存储与直观 UI**：`SecretStore` / `ModelSettings.java` / `MainActivity.java` 实现 `llmProviders[id]` 独立密钥与 Headers 隔离存储（兼容旧单配置无损迁移）并解除 Java 厂商白名单硬编码，`redact()` 全量覆盖多厂商脱敏；语言模型页升级为顶部横向快捷厂商条、统一状态主卡（就近提供 `获取 Key` 入口）、紧凑模型胶囊点选、带摘要折叠的「高级设置」（含国内/海外区域节点切换与恢复默认地址）以及底栏并排的「测试连接 | 保存设置」。
+- **MiniMax TTS 多语音引擎**：新增 `tts-adapters.js` 抽象层，接入 MiniMax（T2A v2）多角色语音合成、情绪映射、自动参考音频云端克隆与缓存、音色设计，并与 MiMo 独立保存密钥与默认音色。
+- **听书页、标注页、角色页与二级页「纸墨 / 夜读」统一重做**：
+  - 听书页修复流式「边做边听」播放键闪烁，新增平滑滑动句级高亮光标与对称 SVG ±15 秒快进退图标。
+  - 标注页重做为「纸墨 / 夜读」剧本卡片；角色页支持按入口默认「本章角色 / 全书角色」、搜索与状态筛选。
+  - 管理音频（单层概览卡 + 柔和三段占比条 + 分组清理）、批量制作（一屏直达开始按钮）、编辑音色（胶囊开关与分组表单）、设计新音色与导入样本全面统一视觉语言，并合并精简 CSS 及 Lucide 图标子集（`< 32 KB`）。
+- **轻提示与全站弹窗治理**：`#toast` 改为顶部居中胶囊轻提示（分级 1.8s / 3.4s 自动淡出、轻点即关、切页清理短确认），设置页保存按钮原地短暂显示 `✓ 已保存`；修复 `#busy` 加载遮罩层级过低（50 → 550）及 `#toast` 被高层弹窗遮盖问题，统一全站 Z-index 阶梯与全面屏底部安全区留白。
+- **仓库工程化与非商业协议**：新增 GitHub Actions CI（单测 + 自动上传 Debug APK Artifact）、Tag 自动签名 Release 流水线（匹配 `AppUpdates.java` 自动更新）、Dependabot、`package.json` + `scripts/run-tests.cjs` 统一测试入口、`.gitattributes` / `.editorconfig`、Issue/PR 模板及 `PolyForm Noncommercial License 1.0.0` 非商业开源协议。
+
+验证：`npm run test:unit` 27/27 套核心单元测试通过；`llm-provider-presets-ui`、`model-connection-ui`、`settings-redesign-ui`、`settings-scroll-ui`、`secondary-pages-ui`、`roles-roster-ui`、`listen-polish-ui`、`reading-cleanup-ui`、`app-update-ui`、`about-project-ui` 全部通过（覆盖 320/393/768px 响应式及浅/深双主题截图核验）；Android `:app:assembleDebug` 编译通过。
+
 ## 2026-12-04 界面精修、夜读主题与听书页重构（0.8.38）
 
 - 流畅度：后台制作进度更新改为原地修补当前页面，不再整页重建；图标只转换新增占位符，不再每次重建全部 SVG。4 倍 CPU 降速下，制作页每次进度更新由约 14 ms 降至约 5 ms，重建的图标由 54 个降至 0。去掉不透明底栏与弹层遮罩上的背景模糊，`transition: all` 改为明确属性，提醒按钮的脉冲动画改为只动 transform／opacity；轮询期间避免迷你播放器冗余 DOM 与图标重绘。

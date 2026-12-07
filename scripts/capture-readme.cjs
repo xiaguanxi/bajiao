@@ -13,7 +13,8 @@ const root = path.resolve(__dirname, '..');
 const assets = path.join(root, 'app/src/main/assets');
 const images = path.join(root, 'docs/images');
 const screenshots = path.join(images, 'screenshots');
-const version = fs.readFileSync(path.join(root, 'app/build.gradle'), 'utf8').match(/versionName '([^']+)'/)[1];
+const versionMatch = fs.readFileSync(path.join(root, 'app/build.gradle'), 'utf8').match(/versionName[^\n]*:\s*'([^']+)'|versionName\s+'([^']+)'/);
+const version = versionMatch[1] || versionMatch[2];
 const story = [
   '雨落在旧书店的檐角，顾青推开门，带进一阵潮湿的风。',
   '“你终于来了。”',

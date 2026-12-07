@@ -70,10 +70,10 @@ const V=require('../app/src/main/assets/core.js');
   await act('settingsheaderremove:1');await act('back');await page.locator('[data-result="discard"]').click();await act('go:llm');assert.equal(await page.locator('.settings-header-row').count(),2);
   checks.push('all API formats use native test path; failed save retains draft; save/reload and discard preserve header credentials');
 
-  await choose('llmProvider','Anthropic');assert.equal(await page.locator('#llmBase').inputValue(),'https://api.anthropic.com/v1');assert.match(await page.locator('#setting-llmProtocol').innerText(),/Anthropic Messages/);
+  await choose('llmProvider','Anthropic');await page.locator('.settings-advanced > summary').click();assert.equal(await page.locator('#llmBase').inputValue(),'https://api.anthropic.com/v1');assert.match(await page.locator('#setting-llmProtocol').innerText(),/Anthropic Messages/);
   await act('settingstest');assert.match(await page.locator('#error-setting-credential').innerText(),/对应密钥/);
-  await act('settingskeyclear');await act('settingstest');await page.getByText('测试成功',{exact:true}).waitFor();test=calls.filter(c=>c.action==='testModelConfiguration').at(-1);assert.equal(test.p.credential.operation,'clear');await save();assert.equal(key,'');assert.equal(headers.length,2);
-  await choose('llmProvider','其他');await page.locator('#setting-llmProviderName').fill('自定义网关');await save();
+  await act('settingsheaderadd');await page.locator('#settings-header-name-0').fill('x-api-key');await page.locator('#settings-header-value-0').fill('anthropic-header-only');await act('settingstest');await page.getByText('测试成功',{exact:true}).waitFor();await save();assert.equal(headers.length,1);
+  await choose('llmProvider','修改中的网关');await page.locator('#setting-llmProviderName').fill('自定义网关');await act('settingsheaderadd');await page.locator('#settings-header-name-0').fill('X-Client');await page.locator('#settings-header-value-0').fill('saved-header-secret');await act('settingsheaderadd');await page.locator('#settings-header-name-1').fill('Authorization');await page.locator('#settings-header-value-1').fill('Bearer modified-header-secret');await save();
   for(const width of [320,393,768]){
    await page.setViewportSize({width,height:873});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow at '+width);
    for(const input of ['#settings-header-name-0','#settings-header-value-1']){await page.locator(input).focus();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));const box=await page.locator(input).boundingBox(),footer=await page.locator('.settings-save').boundingBox();assert(box.y+box.height<=footer.y,'focused header is hidden under Save');}

@@ -202,3 +202,81 @@
 #app :is(.settings-choice,.settings-home-row,.settings-picker-option,.settings-text-button):focus-visible{outline:2px solid var(--vc-accent);outline-offset:-3px}
 @media(max-width:374px){#app .settings-choice{padding:13px 12px;gap:8px;font-size:15px}#app .settings-current{font-size:13px}#app .settings-input{padding:13px 12px}#app .settings-home-row.vc-menu{padding:12px;gap:10px}}
 @media(prefers-reduced-motion:reduce){#app .settings-picker-overlay{animation:none}}
+/* Grouped LLM provider picker, endpoint switcher & multi-custom controls */
+#app .settings-picker-group+.settings-picker-group{margin-top:10px;padding-top:10px;border-top:1px solid var(--vc-line)}
+#app .settings-picker-group-label{padding:4px 12px 6px;font-size:11.5px;font-weight:600;color:var(--settings-muted);letter-spacing:.04em}
+#app .settings-picker-copy{display:flex;flex-direction:column;min-width:0;flex:1}
+#app .settings-picker-copy>span{font-weight:500;line-height:1.35}
+#app .settings-picker-copy small{font-size:11.5px;color:var(--settings-muted);margin-top:2px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .settings-picker-meta{display:inline-flex;align-items:center;gap:6px;flex:none}
+#app .settings-picker-badge{font-style:normal;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--vc-soft);color:var(--vc-accent);white-space:nowrap}
+#app .settings-picker-add{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;padding:10px 12px;margin-top:4px;border:1px dashed var(--vc-line);border-radius:10px;background:transparent;color:var(--vc-accent);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+#app .settings-picker-add svg{width:17px;height:17px;flex:none}
+#app .settings-endpoint-bar{padding:12px 16px}
+#app .settings-endpoint-bar>small{display:block;font-size:12px;color:var(--settings-muted);margin-bottom:8px}
+#app .settings-endpoint-pills{display:flex;flex-wrap:wrap;gap:8px}
+#app .settings-ep-pill{min-height:34px;padding:6px 12px;border:1px solid var(--vc-line);border-radius:999px;background:var(--vc-bg);color:var(--vc-text);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer}
+#app .settings-ep-pill.active{border-color:var(--vc-accent);background:var(--vc-soft);color:var(--vc-accent);font-weight:600}
+#app .settings-inline-action{padding:2px 16px 8px}
+#app .settings-custom-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:-10px 4px 16px}
+#app .settings-custom-actions .settings-text-button{display:inline-flex;align-items:center;gap:6px}
+#app .settings-custom-actions .settings-text-button svg{width:16px;height:16px;flex:none}
+#app .settings-danger-text{color:var(--vc-danger)}
+/* Intuitive LLM provider rail, unified hero card, compact model chips & dock */
+#app .settings-rail-bar{display:flex;align-items:center;gap:6px;margin:-6px 0 14px}
+#app .settings-rail-scroll{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow-x:auto;padding:2px 0;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 88%,transparent 100%);mask-image:linear-gradient(to right,#000 88%,transparent 100%)}
+#app .settings-rail-scroll::-webkit-scrollbar{display:none}
+#app .settings-rail-pill{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:6px 12px;border:1px solid var(--vc-line);border-radius:999px;background:var(--vc-paper,var(--vc-bg));color:var(--vc-text);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color var(--vc-dur-2) ease,color var(--vc-dur-2) ease,border-color var(--vc-dur-2) ease}
+#app .settings-rail-pill.active{background:var(--vc-accent);border-color:var(--vc-accent);color:var(--vc-on);font-weight:600}
+#app .settings-rail-pill.is-all{border-style:dashed;background:transparent;color:var(--vc-accent);padding-right:9px}
+#app .settings-rail-pill svg{width:14px;height:14px;flex:none}
+#app .settings-rail-dot{width:6px;height:6px;border-radius:50%;background:var(--vc-accent);flex:none}
+#app .settings-rail-pill.active .settings-rail-dot{background:var(--vc-on)}
+#app .settings-llm-hero-sec,#app .settings-llm-models-sec{margin:0 0 14px}
+#app .settings-llm-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px 12px;border-bottom:1px solid var(--vc-line)}
+#app .settings-llm-title{flex:1;min-width:0}
+#app .settings-llm-title strong{display:block;font-size:16px;font-weight:600;line-height:1.35;color:var(--vc-text)}
+#app .settings-llm-title small{display:block;margin-top:2px;font-size:12px;line-height:1.45;color:var(--settings-muted)}
+#app .settings-status-pill{float:none;display:inline-flex;align-items:center;gap:5px;flex:none;padding:4px 10px;border-radius:999px;background:var(--vc-soft);color:var(--vc-accent);font-size:12px;font-weight:600;white-space:nowrap}
+#app .settings-status-pill.is-empty{background:var(--vc-fill,var(--vc-bg));color:var(--settings-muted)}
+#app .settings-status-pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+#app .settings-llm-key{padding:12px 16px 14px}
+#app .settings-label-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+#app .settings-label-row>label{font-size:14px;font-weight:600;margin:0}
+#app .settings-inline-link{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:2px 0;border:0;background:none;color:var(--vc-accent);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap}
+#app .settings-inline-link.settings-danger-text{color:var(--vc-danger)}
+#app .settings-inline-link:disabled{opacity:.48;cursor:default}
+#app .settings-inline-link svg{width:13px;height:13px;flex:none}
+#app .settings-key-foot{display:flex;align-items:center;justify-content:flex-end;margin-top:6px}
+#app .settings-llm-models{padding:14px 16px}
+#app .settings-llm-models-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+#app .settings-llm-models-head>strong{font-size:14px;font-weight:600;color:var(--vc-text)}
+#app .settings-llm-models-tools{display:flex;align-items:center;gap:14px;flex:none}
+#app .settings-model-chips{display:flex;flex-wrap:wrap;gap:8px}
+#app .settings-model-chip-wrap{display:inline-flex;align-items:center;border:1px solid var(--vc-line);border-radius:10px;background:var(--vc-bg);overflow:hidden;max-width:100%}
+#app .settings-model-chip-wrap.active{border-color:var(--vc-accent);background:var(--vc-soft)}
+#app .settings-model-chip{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:6px 11px;border:0;background:transparent;color:var(--vc-text);font:inherit;font-size:13px;font-weight:500;cursor:pointer;max-width:100%}
+#app .settings-model-chip>span{overflow-wrap:anywhere;text-align:left}
+#app .settings-model-chip-wrap.active .settings-model-chip{color:var(--vc-accent);font-weight:600}
+#app .settings-model-chip svg{width:14px;height:14px;flex:none}
+#app .settings-chip-del{display:grid;place-items:center;width:30px;height:36px;border:0;border-left:1px solid var(--vc-line);background:transparent;color:var(--settings-muted);cursor:pointer;flex:none}
+#app .settings-chip-del svg{width:13px;height:13px}
+#app .settings-manual-box{display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--vc-line)}
+#app .settings-manual-box.is-open{display:block}
+#app .settings-manual-row{display:flex;align-items:center;gap:8px}
+#app .settings-manual-row input{flex:1;min-width:0;min-height:42px;padding:8px 12px;border:1px solid var(--vc-line);border-radius:9px;background:var(--vc-bg);color:var(--vc-text);font:inherit;font-size:14px}
+#app .settings-model-msg{margin:8px 0 0;font-size:12px}
+#app .settings-card-adv{margin:0 0 14px;border:1px solid var(--vc-card-line,var(--vc-line));border-radius:16px;background:var(--vc-paper,var(--vc-bg));box-shadow:var(--vc-shadow-1),inset 0 1px 0 var(--vc-highlight);overflow:hidden}
+#app .settings-card-adv>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;min-height:52px;cursor:pointer;list-style:none}
+#app .settings-card-adv>summary:after{display:none}
+#app .settings-card-adv>summary::-webkit-details-marker{display:none}
+#app .settings-card-adv>summary>svg{width:16px;height:16px;flex:none;color:var(--settings-muted);transition:transform var(--vc-dur-2) var(--vc-ease)}
+#app .settings-card-adv[open]>summary>svg{transform:rotate(90deg)}
+#app .settings-adv-copy{flex:1;min-width:0}
+#app .settings-adv-copy strong{display:block;font-size:14px;font-weight:600;color:var(--vc-text);line-height:1.35}
+#app .settings-adv-copy small{display:block;margin-top:2px;font-size:12px;color:var(--settings-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .settings-adv-body{border-top:1px solid var(--vc-line);padding:12px 12px 2px}
+#app .settings-adv-body .settings-section{margin:0 0 12px}
+#app .settings-save.is-llm-dock{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
+#app .settings-save.is-llm-dock .settings-dock-test{flex:none;min-width:104px;padding:10px 14px;background:var(--vc-soft);color:var(--vc-accent);font-weight:600}
+#app .settings-save.is-llm-dock .settings-dock-save{min-width:0}

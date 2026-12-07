@@ -4,12 +4,16 @@
 const TOPICS={
  llm:{title:'语言模型',markdown:`语言模型负责读懂原文、识别角色。要让小说发出声音，还需要配置「语音引擎」。
 
-## 第一次怎么填？
-1. 选择**提供商**，使用网关时选**其他**并填写提供商名称。
-2. 按服务商说明选择 **API 格式**：OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages。
-3. 填入**接口地址**和 **API Key（账户密钥）**。地址支持 API 基础地址，也支持完整请求地址。
-4. 手动**添加**模型 ID，或点**自动获取**后选择要添加的模型。当前模型用于之后的制作。
-5. 点**测试连接**检查，再点**保存设置**。
+## 常用提供商（只需填 API Key）
+1. 在**提供商**中选择常用服务商（DeepSeek、通义千问、智谱 GLM、Kimi、MiniMax、MiMo、OpenAI、Anthropic、Google Gemini、OpenRouter）。
+2. 系统会自动填入官方接口地址、API 格式与默认推荐模型，直接粘贴 **API Key** 即可使用。
+3. 如需更换模型，可在「模型」列表中点选或点**自动获取**；如需修改代理地址、切换国内/海外节点或填写自定义 Headers，可展开底部**高级设置**。
+4. 点**测试连接**检查，再点**保存设置**。
+
+不同提供商的 **API Key**、**自定义 Headers** 与模型列表按提供商独立加密保存，切回旧厂商无需重新填写。
+
+## 自定义服务与多套配置
+使用中转站或私有网关时，在提供商列表选择**自定义**或点击**新增自定义服务**即可保存多套独立配置，分别设置名称、API 格式、接口地址、密钥与模型。
 
 ## 网关要求自定义 Headers 怎么填？
 在**自定义 Headers**中点**添加**，分别填写名称和值，可添加多项或删除。自定义值会覆盖同名默认 Header，例如 Authorization、x-api-key 或 anthropic-version。
@@ -192,7 +196,17 @@ const MINIMAX_LINKS={
  minimax_docs:{label:'查看 MiniMax 语音合成文档 (T2A v2)',url:'https://platform.minimaxi.com/document/T2A%20V2'},
  minimax_pricing:{label:'查看 MiniMax 计费说明',url:'https://platform.minimaxi.com/document/Price'}
 };
-const HELP_LINKS={...MIMO_LINKS,...MINIMAX_LINKS};
+const LLM_LINKS={
+ deepseek_keys:{label:'打开 DeepSeek 开放平台 · API Keys',url:'https://platform.deepseek.com/api_keys'},
+ qwen_keys:{label:'打开阿里云百炼 · API Key',url:'https://bailian.console.aliyun.com/?apiKey=1#/api-key'},
+ zhipu_keys:{label:'打开智谱开放平台 · API Keys',url:'https://open.bigmodel.cn/usercenter/apikeys'},
+ moonshot_keys:{label:'打开 Moonshot 开放平台 · API Keys',url:'https://platform.moonshot.cn/console/api-keys'},
+ openai_keys:{label:'打开 OpenAI Platform · API Keys',url:'https://platform.openai.com/api-keys'},
+ anthropic_keys:{label:'打开 Anthropic Console · API Keys',url:'https://console.anthropic.com/settings/keys'},
+ gemini_keys:{label:'打开 Google AI Studio · API Keys',url:'https://aistudio.google.com/apikey'},
+ openrouter_keys:{label:'打开 OpenRouter · Keys',url:'https://openrouter.ai/keys'}
+};
+const HELP_LINKS={...MIMO_LINKS,...MINIMAX_LINKS,...LLM_LINKS};
 const MINIMAX_STEPS=[
  {title:'登录 MiniMax 开放平台',markdown:'打开 MiniMax 开放平台，注册或登录账号。国内账号默认使用 `https://api.minimaxi.com/v1`，海外账号请在接口地址填写 `https://api.minimax.io/v1`。'},
  {title:'创建接口密钥（API Key）',markdown:'在账户管理 → **接口密钥** 页面创建新的密钥并复制。请确认账户已开通语音合成（Speech）服务并有可用余额。'},

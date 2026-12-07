@@ -81,7 +81,7 @@ jobs:
           (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "芭蕉 ${{ steps.meta.outputs.tag }}"

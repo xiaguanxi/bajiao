@@ -1,0 +1,20 @@
+{
+  "name": "bajiao",
+  "private": true,
+  "description": "芭蕉 — 本地多角色 AI 有声书 Android 应用",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xiaguanxi/bajiao.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "npm run test:unit",
+    "test:unit": "node scripts/run-tests.cjs unit",
+    "test:ui": "node scripts/run-tests.cjs ui",
+    "build:icons": "node scripts/build-lucide-subset.cjs",
+    "build:brand": "node scripts/build-brand-icons.cjs"
+  }
+}

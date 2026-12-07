@@ -1,16 +1,35 @@
+# Tooling & build outputs
 .tools/
 .gradle/
 **/build/
 local.properties
+*.apk
+*.aab
+*.ap_
+*.log
+tmp/
+
+# Secrets & signing keys
 .env*
 !.env.example
+*.jks
+*.keystore
+
+# Node & test artifacts
+node_modules/
 artifacts/*
 !artifacts/.gitkeep
 test-results/
-*.jks
-*.keystore
-node_modules/
+playwright-report/
 
-books/
+# IDE & OS metadata
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local novel samples & scratch screenshots
 # 临时截图放在 artifacts/；README 展示素材保留在 docs/images/。
+books/
 /界面截图*/

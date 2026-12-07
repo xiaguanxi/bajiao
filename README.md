@@ -173,3 +173,9 @@ APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`。构建产物不包�
 - [反馈问题](https://github.com/xiaguanxi/bajiao/issues)：请附应用版本、Android 版本与复现步骤。
 
 欢迎通过 Issue 交流使用体验、报告问题和提出功能建议，也欢迎提交文档修正与代码改进。
+
+## 开源协议
+
+本项目基于 [PolyForm Noncommercial License 1.0.0](LICENSE) 发布：允许个人学习、研究与非商业用途的使用、修改与分发；**禁止任何形式的商业用途**（如需商业授权，请联系作者另行获取许可）。
+
+> Required Notice: Copyright (c) 2026 Bajiao Contributors (https://github.com/xiaguanxi/bajiao)

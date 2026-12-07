@@ -1,0 +1,23 @@
+name: 功能建议
+description: 提出新功能想法、交互优化或新模型/语音引擎接入建议
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景 / 想解决什么问题？
+      placeholder: 描述你在使用芭蕉听书或制作时遇到的痛点或期待的场景。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式
+      placeholder: 你希望界面或流程怎样工作？
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充参考（可选）
+      placeholder: 相关 API 文档链接、截图或其他参考。

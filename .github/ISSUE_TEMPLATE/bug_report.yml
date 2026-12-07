@@ -1,0 +1,42 @@
+name: Bug 反馈
+description: 报告应用闪退、播放异常、制作失败或界面显示问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量补充以下信息，便于快速定位问题（**请勿在截图或日志中暴露 API Key**）。
+  - type: input
+    id: app-version
+    attributes:
+      label: 应用版本
+      placeholder: 例如 v0.8.38（可在「设置 → 关于」查看）
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与 Android 版本
+      placeholder: 例如 小米 14 / Android 15
+    validations:
+      required: true
+  - type: input
+    id: providers
+    attributes:
+      label: 使用的语言模型 / 语音引擎（可选）
+      placeholder: 例如 DeepSeek + MiMo，或自定义中转站 + MiniMax
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      placeholder: |
+        1. 进入 ...
+        2. 点击 ...
+        3. 实际出现 ...（预期应为 ...）
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错提示或截图（可选）
+      description: 可直接粘贴截图或脱敏后的报错信息。

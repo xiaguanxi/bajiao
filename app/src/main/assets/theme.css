@@ -33,6 +33,7 @@
  --vc-shadow-accent:0 10px 22px -8px rgba(40,79,61,.5);
  --vc-highlight:transparent;--vc-card-line:transparent;
  --vc-fill:#efede5;--vc-inset:#f4f3ec;--vc-skip-bg:#f1f0ea;--vc-seek-buffer:rgba(40,79,61,.26);
+ --vc-seg-2:#6d9280;--vc-seg-3:#c7a274;
  /* Shape and motion */
  --vc-radius-s:8px;--vc-radius-m:12px;--vc-radius-l:16px;--vc-radius-xl:24px;
  --vc-ease:cubic-bezier(.2,.8,.2,1);--vc-dur-1:.12s;--vc-dur-2:.2s;--vc-dur-3:.28s;
@@ -70,6 +71,7 @@
  --vc-shadow-accent:0 10px 22px -8px rgba(0,0,0,.65);
  --vc-highlight:rgba(255,255,255,.045);--vc-card-line:rgba(255,255,255,.04);
  --vc-fill:#252d29;--vc-inset:#151a17;--vc-skip-bg:#161b18;--vc-seek-buffer:rgba(143,191,165,.3);
+ --vc-seg-2:#587c6a;--vc-seg-3:#c49b66;
 }
 :root[data-theme=dark] #app .vc-segment-sheet{--vc-muted:#9aa39b;--vc-sub:#9aa39b;--vc-line:#2b332f}
 :root[data-theme=dark] #app .vc-player-sheet{--vc-bg:#121614;--vc-line:#2b332f}

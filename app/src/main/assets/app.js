@@ -277,22 +277,41 @@ async function saveVoiceEditor(next){
  finally{d.working=false;render();}
 }
 function vedAudio(label,note,action,disabled){
- return '<div class="ved-audio od-row"><div class="od-field od-fill"><strong>'+E(label)+'</strong>'+(note?'<small>'+E(note)+'</small>':'')+'</div><button class="vc-btn secondary od-fixed" data-act="'+action+'" '+(disabled?'disabled':'')+'>'+I('play')+' 试听</button></div>';
+ return '<div class="vc-vd-audio-row"><div class="vc-grow-copy"><strong>'+E(label)+'</strong>'+(note?'<small>'+E(note)+'</small>':'')+'</div><button class="vc-pill-btn" data-act="'+action+'" '+(disabled?'disabled':'')+'>'+I('play')+' 试听</button></div>';
 }
 function voiceEditorHtml(){
  captureVoiceDraft();const v=voice(),d=voiceDraft(),stale=d.candidate&&Bajiao.cleanVoiceDescription(d.description.trim())!==d.candidateDescription,trial=d.trial&&d.trial.text===d.text?d.trial:null;
+ const sourceLabel=v.source==='import'?'用户导入':'AI 设计',fmtLabel=(v.format||'wav').toUpperCase();
  return top('编辑音色')+
- '<section class="ved-intro"><small>当前音色</small><div class="ved-name-row"><h1>'+E(v.name)+'</h1><button class="vc-btn secondary" data-act="vedsample" '+(d.working?'disabled':'')+' aria-label="试听当前音色">'+I('play')+' 试听</button></div><small class="ved-demo">试听当前参考样本；生成试音或重新设计会调用当前语音引擎（'+E(currentTtsName())+'）。</small></section>'+
- '<section class="ved-edit"><label class="ved-match"><span><strong>自动推荐给角色</strong><small>根据声音描述推荐；关闭后仍可手动选择。</small></span><input type="checkbox" id="venabled" '+(d.enabled?'checked':'')+' '+(d.working?'disabled':'')+'></label><h3>编辑与重新设计</h3><fieldset class="ved-fields" '+(d.working?'disabled':'')+'>'+field('音色名称','vname',d.name)+area('声音描述','vdescription',d.description)+
- '<p class="ved-help">描述想要的性别、年龄感、音质和口音，再生成新的声线方案。</p><button class="vc-btn secondary full" data-act="vedredesign">'+I('refresh-cw')+' '+(d.candidate?'重新生成方案':'根据描述重新设计')+'</button>'+
- (d.candidate?'<section class="ved-candidate od-stack" aria-label="新音色方案"><h3>新方案 · 尚未保存</h3>'+(stale?'<p class="ved-error">描述已变化，请重新生成。</p>':'')+vedAudio('原音色','','vedcompareold',d.working)+vedAudio('新音色','','vedcomparenew',d.working)+'</section>':'')+
- '</fieldset>'+
- '<p class="ved-feedback" role="status" aria-live="polite">'+E(d.status)+'</p>'+(d.working&&d.status?'<progress class="ved-progress" aria-label="正在处理"></progress>':'')+(d.error?'<p class="ved-error" role="alert">'+E(d.error)+'</p>':'')+
- (d.candidate?'<div class="ved-choice-actions"><button class="vc-btn secondary" data-act="veddiscard" '+(d.working?'disabled':'')+'>保留原音色</button><button class="vc-btn primary" data-act="vedsave" '+(d.working||stale?'disabled':'')+'>使用新音色</button></div>':'<button class="vc-btn primary full" data-act="vedsave" '+(d.working?'disabled':'')+'>'+(d.working?'处理中…':'保存资料')+'</button>')+'</section>'+
- '<details id="ved-trial" class="ved-disclosure" '+(d.trialOpen?'open':'')+'><summary>用一段文字试试</summary><p class="ved-help">使用当前已保存的音色朗读。新方案请在上方对比试听。</p><fieldset class="ved-fields" '+(d.working?'disabled':'')+'>'+area('试听文本','trialText',d.text)+
- '<div class="ved-audio od-row"><div class="od-field od-fill"><strong>'+(trial?'试音已生成':'生成一段试音')+'</strong><small>'+(trial?'可重播或重新生成':'填写文本后生成并播放')+'</small></div><button class="vc-btn secondary od-fixed" data-act="'+(trial?'vedreplay':'vedtrial')+'">'+I('play')+' '+(trial?'重播':'生成试音')+'</button></div>'+(trial?'<button class="vc-link ved-regenerate" data-act="vedtrial">重新生成试音</button>':'')+'</fieldset></details>'+
- '<details id="ved-info" class="ved-disclosure" '+(d.infoOpen?'open':'')+'><summary>音色资料</summary><dl class="ved-metadata"><div><dt>来源</dt><dd>'+(v.source==='import'?'用户导入':'AI 设计')+'</dd></div><div><dt>音频格式</dt><dd>'+E((v.format||'wav').toUpperCase())+'</dd></div><div><dt>音色编号</dt><dd>'+E(v.id)+'</dd></div><div><dt>试音状态</dt><dd>'+(v.tested?'已试音':'未试音')+'</dd></div>'+(v.previewText?'<div><dt>参考样本文本</dt><dd>'+E(v.previewText)+'</dd></div>':'')+'</dl></details>'+
- '<section class="ved-delete"><button class="vc-link" data-act="deletevoice:'+E(v.id)+'">删除此音色</button><p>已完成的音频保留，绑定的角色需重新选择音色。</p></section>';
+ '<section class="vc-card-group vc-vd-hero">'+
+  '<div class="vc-vd-head">'+
+   '<span class="vc-vd-av" aria-hidden="true">'+I(v.source==='import'?'mic':'sparkles')+'</span>'+
+   '<div class="vc-vd-info"><h1 class="vc-vd-name">'+E(v.name)+'</h1><small>'+sourceLabel+' · '+E(fmtLabel)+' · '+(v.tested?'已试音':'未试音')+' · '+E(currentTtsName())+'</small></div>'+
+   '<button class="vc-pill-btn" data-act="vedsample" '+(d.working?'disabled':'')+' aria-label="试听当前音色">'+I('play')+' 试听</button>'+
+  '</div>'+
+  '<label class="vc-grow-row vc-vd-switch-row"><span class="vc-grow-copy"><strong>自动推荐给角色</strong><small>根据声音描述自动匹配，关闭后仍可手动选用</small></span><input type="checkbox" id="venabled" class="vc-pill-switch" '+(d.enabled?'checked':'')+' '+(d.working?'disabled':'')+'></label>'+
+ '</section>'+
+ '<div class="vc-sec-label">编辑与重新设计</div>'+
+ '<section class="vc-vd-edit">'+
+  '<div class="vc-card-group"><fieldset class="vc-vd-fields" '+(d.working?'disabled':'')+'>'+
+   '<div class="vc-f-block"><label class="vc-f-label" for="vname">音色名称</label><input class="vc-f-input" id="vname" type="text" value="'+E(d.name)+'"></div>'+
+   '<div class="vc-f-block"><label class="vc-f-label" for="vdescription">声音描述</label><p class="vc-f-help">描述想要的性别、年龄感、音质和口音，再生成新的声线方案。</p><textarea class="vc-f-input vc-f-textarea" id="vdescription" rows="4">'+E(d.description)+'</textarea></div>'+
+   (d.candidate?'<div class="vc-f-block vc-vd-candidate" aria-label="新音色方案"><div class="vc-vd-cand-head"><strong>新方案 · 尚未保存</strong><span class="vc-f-opt">对比试听</span></div>'+(stale?'<p class="ved-error">描述已变化，请重新生成。</p>':'')+vedAudio('原音色','','vedcompareold',d.working)+vedAudio('新音色','','vedcomparenew',d.working)+'</div>':'')+
+  '</fieldset></div>'+
+  '<div class="vc-vd-actions">'+
+   '<button class="vc-btn secondary full vc-vd-redesign" data-act="vedredesign" '+(d.working?'disabled':'')+'>'+I('refresh-cw')+' '+(d.candidate?'重新生成方案':'根据描述重新设计')+'</button>'+
+   '<p class="ved-feedback" role="status" aria-live="polite">'+E(d.status)+'</p>'+
+   (d.working&&d.status?'<progress class="ved-progress" aria-label="正在处理"></progress>':'')+
+   (d.error?'<p class="ved-error" role="alert">'+E(d.error)+'</p>':'')+
+   (d.candidate?'<div class="ved-choice-actions"><button class="vc-btn secondary" data-act="veddiscard" '+(d.working?'disabled':'')+'>保留原音色</button><button class="vc-btn primary" data-act="vedsave" '+(d.working||stale?'disabled':'')+'>使用新音色</button></div>':'<button class="vc-btn primary full vc-vd-save" data-act="vedsave" '+(d.working?'disabled':'')+'>'+(d.working?'处理中…':'保存资料')+'</button>')+
+  '</div>'+
+ '</section>'+
+ '<div class="vc-sec-label">更多</div>'+
+ '<section class="vc-card-group vc-vd-more">'+
+  '<details id="ved-trial" class="vc-vd-disclosure" '+(d.trialOpen?'open':'')+'><summary><span>用一段文字试试</span>'+I('chevron-right')+'</summary><div class="vc-vd-disc-body"><p class="vc-f-help">使用当前已保存的音色朗读；新方案请在上方对比试听。</p><fieldset class="vc-vd-fields" '+(d.working?'disabled':'')+'><label class="vc-f-label" for="trialText">试听文本</label><textarea class="vc-f-input vc-f-textarea is-sm" id="trialText" rows="3">'+E(d.text)+'</textarea><div class="vc-vd-audio-row vc-vd-trial-bar"><div class="vc-grow-copy"><strong>'+(trial?'试音已生成':'生成一段试音')+'</strong><small>'+(trial?'可重播或重新生成':'填写文本后生成并播放')+'</small></div><button class="vc-pill-btn" data-act="'+(trial?'vedreplay':'vedtrial')+'">'+I('play')+' '+(trial?'重播':'生成试音')+'</button></div>'+(trial?'<button class="vc-link ved-regenerate" data-act="vedtrial">重新生成试音</button>':'')+'</fieldset></div></details>'+
+  '<details id="ved-info" class="vc-vd-disclosure" '+(d.infoOpen?'open':'')+'><summary><span>音色资料</span>'+I('chevron-right')+'</summary><div class="vc-vd-disc-body"><dl class="vc-vd-meta"><div><dt>来源</dt><dd>'+sourceLabel+'</dd></div><div><dt>音频格式</dt><dd>'+E(fmtLabel)+'</dd></div><div><dt>音色编号</dt><dd>'+E(v.id)+'</dd></div><div><dt>试音状态</dt><dd>'+(v.tested?'已试音':'未试音')+'</dd></div>'+(v.previewText?'<div><dt>参考样本文本</dt><dd>'+E(v.previewText)+'</dd></div>':'')+'</dl></div></details>'+
+ '</section>'+
+ '<section class="vc-vd-delete"><button class="vc-btn-danger-soft" data-act="deletevoice:'+E(v.id)+'">'+I('trash-2')+' 删除此音色</button><p class="vc-sec-foot">已完成的音频保留，绑定的角色需重新选择音色。</p></section>';
 }
 document.addEventListener('input',()=>{if(page==='voicedetail')captureVoiceDraft();});
 document.addEventListener('change',()=>{if(page==='voicedetail')captureVoiceDraft();});
@@ -362,10 +381,7 @@ function enhancePage(h,state){
  if(page==='choose')h=chooseVoiceHtml(state);
  if(page==='recovery'){const c=chapter();h=top('恢复本章')+`<div class="vc-panel"><h3>${E(c.title)}</h3><p>${errorMarkup(recoveryError||'本章数据暂时无法读取')}</p><p>其他章节、角色和已生成音频会保留。重新选择原文件后，仅替换本章文本。</p>${(!/^CHAPTER_/.test(recoveryError?.code||'')?B('重新读取本章','reloadchapter'):'')}${B('从原文件恢复本章','restorefromfile',true)}${c.audio?B('先听已生成音频','listenexisting',true):''}${B('返回目录','go:detail',true)}</div>`;}
  if(page==='chapteredit'){const c=chapter();h=top('章节信息')+field('章节标题','chapterTitle',c.title)+B('保存标题','savechaptertitle')+'<hr>'+B('从文件追加章节','appendchapter',true)+B('删除这一章','deletechapter:'+c.id,true);}
- if(page==='storage'){
-  if(!storageStats&&!storageLoadPending&&!storageError)queueMicrotask(()=>refreshStorage());
-  if(!storageStats){h=h.replace(/(--|0\.0)\s*MB/g,'正在读取…').replace(/\d+ 个音频文件/g,'正在读取文件数量…');h=top('管理音频')+`<div class="vc-panel" role="status" aria-busy="${storageLoadPending}">${storageError?errorMarkup(storageError):'正在读取设备真实存储数据…'}${storageError?B('重新读取','refreshstorage',true):''}</div>`+h.substring(h.indexOf('<div class="vc-panel">'));}
- }
+ if(page==='storage'&&!storageStats&&!storageLoadPending&&!storageError)queueMicrotask(()=>refreshStorage());
  if(page==='tasks'&&confirmationResult)h+=`<div class="vc-panel"><h3>自动确认结果</h3><p>${confirmationResult.resumed} 个任务已继续；${confirmationResult.blocked.length} 个任务仍需处理。</p>${confirmationResult.blocked.map(x=>`<p>${E(x.reason)} ${L('处理此任务','task:'+x.taskId)}</p>`).join('')}</div>`;
  if(page==='splitpreview'&&importDraft?.probeCandidate){const c=importDraft.probeCandidate;h+=`<div class="vc-panel"><h3>新识别方案</h3><p>${E(c.template)} · ${c.result.chapters.length} 章；原方案 ${importDraft.result?.chapters.length||0} 章。</p>${B('采用新方案','acceptprobe',true)}${B('保留原方案','discardprobe',true)}</div>`;}
  if(page==='design'&&designJob){h+=`<div class="vc-panel" role="status"><h3>${E(designJob.status)}</h3><p>${designJob.error?errorMarkup(designJob.error):'可以离开此页，任务会继续。返回后草稿仍在。'}</p>${designJob.running?B('取消接收本次结果','canceldesign',true):''}</div>`;}
@@ -552,7 +568,7 @@ function annotationHeaderAction(){
  const issues=readingIssues().length;
  return `<button class="vc-next-issue-entry" data-act="${issues?'nextissue':'go:roles'}">${I(issues?'scan-line':'users')}<span>${issues?'定位待确认':'角色与音色'}</span></button>`;
 }
-const top=t=>`<div class="vc-top"><button class="vc-icon" data-act="back" aria-label="返回">${I('arrow-left')}</button><h2 class="vc-marquee"><span>${E(t)}</span></h2>${page==='raw'?`<button class="vc-icon vc-reader-settings-entry" data-act="readersettings" aria-label="阅读设置">${I('sliders-horizontal')}</button>`:page==='annotated'?annotationHeaderAction():page==='detail'?`<button class="vc-info-entry" data-act="editbookinfo" aria-label="编辑书籍信息">${I('square-pen')}<span>编辑信息</span></button>`:'<span class="od-spacer" style="display:block;width:44px"></span>'}</div>`;
+const top=t=>`<div class="vc-top"><button class="vc-icon" data-act="back" aria-label="返回">${I('arrow-left')}</button><h2 class="vc-marquee"><span>${E(t)}</span></h2>${page==='raw'?`<button class="vc-icon vc-reader-settings-entry" data-act="readersettings" aria-label="阅读设置">${I('sliders-horizontal')}</button>`:page==='annotated'?annotationHeaderAction():page==='detail'?`<button class="vc-info-entry" data-act="editbookinfo" aria-label="编辑书籍信息">${I('square-pen')}<span>编辑信息</span></button>`:page==='storage'?`<button class="vc-icon vc-top-action" data-act="refreshstorage" aria-label="刷新空间" title="刷新空间">${I('refresh-cw')}</button>`:'<span class="od-spacer" style="display:block;width:44px"></span>'}</div>`;
 // 阅读三页（原文/标注/听书）slim 头：sticky 置顶，向上滑展开（返回+书名/章名），向下滑收起只留细条
 function listenExportAction(){try{const b=book(),c=chapter();return c?.audio?`<button class="vc-icon" data-act="exportchapter:${E(b.id)}:${E(c.id)}" title="导出 WAV" aria-label="导出本章 WAV 音频">${I('download')}</button>`:'<span class="od-spacer" style="display:block;width:44px"></span>';}catch(e){return '<span class="od-spacer" style="display:block;width:44px"></span>';}}
 const slimTop=(bname,ctitle,extra='')=>`<div class="vc-top vc-slim-top"><button class="vc-icon" data-act="back" aria-label="返回">${I('arrow-left')}</button><div class="vc-slim-titles"><h2 class="vc-marquee"><span>${E(bname)}</span></h2><small class="vc-marquee"><span>${E(ctitle)}</span></small></div>${page==='raw'?`<button class="vc-icon vc-reader-settings-entry" data-act="readersettings" aria-label="阅读设置">${I('sliders-horizontal')}</button>`:page==='annotated'?annotationHeaderAction():page==='listen'?listenExportAction():'<span class="od-spacer" style="display:block;width:44px"></span>'}${extra}</div>`;
@@ -573,11 +589,23 @@ const cleanErr=s=>BajiaoUX.friendlyError(s);
 const isMissingData=s=>BajiaoUX.isStorageError(s);
 const fmt=seconds=>Math.floor(seconds/60).toString().padStart(2,'0')+':'+Math.floor(seconds%60).toString().padStart(2,'0');
 const status=t=>({queued:'排队中',running:'制作中',paused:'已暂停',waiting:'待确认',failed:'失败',done:'已完成',cancelled:'已取消'}[t]||t);
-function toast(message){const t=$('#toast');if(!t)return;clearTimeout(toast.timer);clearTimeout(hideToast._t);t.classList.remove('vc-toast-hide');t.textContent=message;toast.timer=setTimeout(()=>hideToast(),5000);}
-function hideToast(){const t=$('#toast');if(!t||!t.textContent)return;clearTimeout(toast.timer);t.classList.add('vc-toast-hide');clearTimeout(hideToast._t);hideToast._t=setTimeout(()=>{t.textContent='';t.classList.remove('vc-toast-hide');},380);}
+function toast(message){
+ const t=$('#toast'),text=String(message??'').trim();if(!t||!text)return;
+ clearTimeout(toast.timer);clearTimeout(hideToast._t);
+ const isErr=/失败|错误|无法|无效|异常|不足|超时/.test(text);
+ const isLong=isErr||/停止|未配置|请先/.test(text)||text.length>18;
+ t.classList.remove('vc-toast-hide');
+ t.classList.toggle('is-multiline',text.length>20||text.includes('\n'));
+ t.classList.toggle('is-error',isErr);
+ t.dataset.toastKind=isLong?'long':'short';
+ t.textContent=text;
+ toast.timer=setTimeout(()=>hideToast(),isLong?3400:1800);
+}
+function hideToast(){const t=$('#toast');if(!t||!t.textContent)return;clearTimeout(toast.timer);t.classList.add('vc-toast-hide');clearTimeout(hideToast._t);hideToast._t=setTimeout(()=>{t.textContent='';t.classList.remove('vc-toast-hide','is-multiline','is-error');delete t.dataset.toastKind;},240);}
+$('#toast')?.addEventListener('click',e=>{e.stopPropagation();hideToast();});
 document.addEventListener('click',()=>{try{hideToast();}catch(e){}},true);
 async function busy(fn,label='正在处理…'){if(!$('#busy').hidden)return;$('#busy').hidden=false;$('#busy div').textContent=label;try{return await fn();}catch(e){toast(cleanErr(e));}finally{$('#busy').hidden=true;render();}}
-function go(p,allowLeave=false){if(p==='policy'||p==='models')p='settings';if(p!==page&&productionLeave(()=>go(p,allowLeave)))return;if(p!==page&&productionPages.includes(page))settingsUI.clear();if(!allowLeave&&page==='voicedetail'&&p!==page&&voiceDirty()){askVoiceLeave(()=>go(p,true));return;}if(p!=='choose'&&voiceSource==='preset')voiceSource='all';rememberReading();const open=()=>{const returnContext={scroll:window.scrollY,...(p==='roles'&&page==='annotated'?{fromTasks:!!window.fromTasks}:{})};if(p==='roles'&&page!=='roles'){const fromChapter=['raw','annotated','listen','editseg'].includes(page);const curCh=chapterId?engine?.state.books.find(b=>b.id===bookId)?.chapters.find(c=>c.id===chapterId):null;const hasChRoles=!!(fromChapter&&curCh&&((curCh.segments||[]).some(s=>!s.skip&&!s.isAd&&s.speaker&&s.speaker!=='广告'&&s.audio!=='skip')||(curCh.characterAppearances||[]).length));roleScope=hasChRoles?'chapter':'book';roleFilter='all';roleSearch='';expandedRole=null;}resetModalFlags();if(p!=='annotated')window.fromTasks=false;const isTabSwitch=['raw','annotated','listen'].includes(page)&&['raw','annotated','listen'].includes(p);if(!isTabSwitch&&p!==page){history.push({page,bookId,chapterId,voiceId,roleName,...returnContext});}const hasSentenceTarget=p==='annotated'&&pendingSeg!=null;page=p;render();if(!hasSentenceTarget)window.scrollTo(0,0);};if(['raw','annotated','listen','editseg','task'].includes(p)){let __need=false;try{const __c=chapter();__need=!!(__c.unloaded||typeof __c.text!=='string'||!Array.isArray(__c.segments)||p==='annotated'&&(!__c.segments.length||__c.analysisDraft&&__c.analysisDraft.version!==2));}catch(e){}if(__need){busy(async()=>{try{if(p==='annotated')await engine.prepareAnnotations(bookId,chapterId);else await engine.ensureChapter(bookId,chapterId);}catch(e){toast('章节读取失败：'+(e.message||e));recoveryError=e;page='recovery';render();return;}open();},'读取章节…');}else open();}else open();}
+function go(p,allowLeave=false){if(p==='policy'||p==='models')p='settings';if(p!==page&&productionLeave(()=>go(p,allowLeave)))return;if(p!==page&&$('#toast')?.dataset.toastKind==='short')hideToast();if(p!==page&&productionPages.includes(page))settingsUI.clear();if(!allowLeave&&page==='voicedetail'&&p!==page&&voiceDirty()){askVoiceLeave(()=>go(p,true));return;}if(p!=='choose'&&voiceSource==='preset')voiceSource='all';rememberReading();const open=()=>{const returnContext={scroll:window.scrollY,...(p==='roles'&&page==='annotated'?{fromTasks:!!window.fromTasks}:{})};if(p==='roles'&&page!=='roles'){const fromChapter=['raw','annotated','listen','editseg'].includes(page);const curCh=chapterId?engine?.state.books.find(b=>b.id===bookId)?.chapters.find(c=>c.id===chapterId):null;const hasChRoles=!!(fromChapter&&curCh&&((curCh.segments||[]).some(s=>!s.skip&&!s.isAd&&s.speaker&&s.speaker!=='广告'&&s.audio!=='skip')||(curCh.characterAppearances||[]).length));roleScope=hasChRoles?'chapter':'book';roleFilter='all';roleSearch='';expandedRole=null;}resetModalFlags();if(p!=='annotated')window.fromTasks=false;const isTabSwitch=['raw','annotated','listen'].includes(page)&&['raw','annotated','listen'].includes(p);if(!isTabSwitch&&p!==page){history.push({page,bookId,chapterId,voiceId,roleName,...returnContext});}const hasSentenceTarget=p==='annotated'&&pendingSeg!=null;page=p;render();if(!hasSentenceTarget)window.scrollTo(0,0);};if(['raw','annotated','listen','editseg','task'].includes(p)){let __need=false;try{const __c=chapter();__need=!!(__c.unloaded||typeof __c.text!=='string'||!Array.isArray(__c.segments)||p==='annotated'&&(!__c.segments.length||__c.analysisDraft&&__c.analysisDraft.version!==2));}catch(e){}if(__need){busy(async()=>{try{if(p==='annotated')await engine.prepareAnnotations(bookId,chapterId);else await engine.ensureChapter(bookId,chapterId);}catch(e){toast('章节读取失败：'+(e.message||e));recoveryError=e;page='recovery';render();return;}open();},'读取章节…');}else open();}else open();}
 function getChapterTarget(c){if(!c)return 'raw';if(c.audio){return 'listen';}const hasAnnotation=c.unloaded?((c.segmentCount||0)>0):(c.segments&&c.segments.length>0);if(hasAnnotation||c.status==='annotated'||c.status==='waiting'){return 'annotated';}return 'raw';}
 function leaveImport(){
   importDraft=null;delete dropdownSel.splitRule;resetModalFlags();
@@ -1101,15 +1129,39 @@ const isStream = isChapterStreaming(c);
 break;}case 'editseg':{const c=chapter(),seg=c.segments.find(x=>x.id===editSegment);h=top('修正说话人')+`<section class="vc-speaker-editor"><div class="vc-speaker-context"><small>当前角色 · ${E(seg.speaker)}</small><p>${E(seg.text)}</p></div><section class="vc-speaker-replace"><h3>替换为其他角色</h3>${dd('segSpeaker','选择角色',book().characters.map(r=>[r.name,r.name]),seg.speaker)}${B('保存角色替换','saveseg')}<p class="vc-sub">仅修正本段角色，保存后可重新合成本段。</p></section><details class="vc-speaker-create"><summary>新增角色</summary>${field('角色名称','newRole','')}${field('音色描述','newRoleDescription','')}${B('添加并选中','addrole',true)}</details></section>`;break;}
 case 'voices':h=title('VOICE LIBRARY · 声音档案','音色库',B(I('plus'),'importvoices',true))+`<div class="vc-tabs"><button class="${voiceTab==='mine'?'active':''}" data-act="voicetab:mine">我的音色 · ${state.voices.length}</button><button class="${voiceTab==='preset'?'active':''}" data-act="voicetab:preset">MiMo 预设</button></div>`+(voiceTab==='mine'?`<div class="vc-note">导入和设计统一保存，AI 根据描述匹配可用音色。</div><div class="vc-split">${B('导入音频','importvoices')}${B('设计新音色','newdesign',true)}</div>${state.voices.length?state.voices.map(v=>`<div class="vc-panel vc-card-clickable" data-act="voice:${v.id}"><div class="vc-row"><div class="vc-avatar">${I(v.source==='import'?'mic':'sparkles')}</div><div style="flex:1"><h3 class="voice-name">${E(v.name)}</h3><small>${v.source==='import'?'用户导入':'AI 设计'} · ${v.format.toUpperCase()}${v.tested?' · 已试音':''}</small></div>${v.sample?`<button class="vc-preset-btn" data-act="play:${v.sample}">${I('play')} 试听</button>`:T(v.tested?'已试音':'可使用')}</div><p class="vc-sub">${E(v.description)}</p><div class="vc-row"><small>${v.enabled?'参与 AI 匹配':'仅手动选用'}</small><div style="display:flex;align-items:center;gap:14px"><span class="vc-link-text">管理 →</span>${L(I('trash-2')+'删除','deletevoice:'+v.id)}</div></div></div>`).join(''):'<div class="empty"><p>还没有自己的音色。</p><small>根据声音特征命名，朗读内容不限。</small></div>'}`:Bajiao.PRESETS.map(v=>`<div class="vc-preset-row"><div class="vc-preset-title">${I('volume-2')}${E(v)}</div><button class="vc-preset-btn" data-act="preset:${E(v)}">${I('play')} 试听</button></div>`).join(''));break;
 case 'splitpreview':{h=BajiaoImport.renderDraft(importDraft,{E,I,B,top,dd,field,llmConfigured:configured.llmConfigured});break;}
-case 'voiceimport':h=top('导入样本')+`<h1 class="vc-title">一段朗读，就是一种声音。</h1><p class="vc-sub">填写容易辨认的名称，以及性别、年龄、音质、口音等完整声音描述。MP3 / WAV；编码后不超过 10 MB。</p>${imports.map((f,i)=>`<div class="vc-panel"><p class="vc-filename">${E(f.name)}</p>${field('音色名称','import-name-'+i,f.name.replace(/\.[^.]+$/,''))}${field('音色描述','import-'+i,f.description||'')}<div class="vc-row"><small>${f.format.toUpperCase()} · ${(f.size/1000000).toFixed(2)} MB</small>${L('播放样本','play:'+f.id)}</div></div>`).join('')}<button class="vc-btn full" data-act="saveimports">保存 ${imports.length} 个样本</button><p class="footer-note">可直接用于克隆合成，不必先设计或创建声音 ID。</p>`;break;
+case 'voiceimport':h=top('导入样本')+`<p class="vc-vi-lead">填写易辨认的名称与性别、年龄、音质等声音描述（MP3 / WAV，编码后不超过 10 MB）。</p>${imports.map((f,i)=>`<section class="vc-card-group vc-vi-card"><div class="vc-vi-head"><div class="vc-grow-copy"><strong>${E(f.name)}</strong><small>${E(f.format.toUpperCase())} · ${(f.size/1000000).toFixed(2)} MB</small></div><button class="vc-pill-btn" data-act="play:${E(f.id)}">${I('play')} 试听</button></div><div class="vc-f-block"><label class="vc-f-label" for="import-name-${i}">音色名称</label><input class="vc-f-input" id="import-name-${i}" type="text" value="${E(f.name.replace(/\.[^.]+$/,''))}"></div><div class="vc-f-block"><label class="vc-f-label" for="import-${i}">音色描述</label><input class="vc-f-input" id="import-${i}" type="text" value="${E(f.description||'')}" placeholder="性别、年龄、音质、口音与风格"></div></section>`).join('')}<div class="vc-ds-actions"><button class="vc-btn primary full" data-act="saveimports">${I('check')} 保存 ${imports.length} 个样本</button></div><p class="vc-sec-foot">保存后可直接用于克隆合成，无需额外创建声音 ID。</p>`;break;
 case 'voicedetail':{const v=voice();h=top('我的音色')+`${field('音色名称','vname',v.name)}`+area('音色描述 · 音质、发声、口音、节奏与声音气质','vdescription',v.description)+`<label class="vc-label"><span>参与 AI 自动匹配</span><input type="checkbox" id="venabled" ${v.enabled?'checked':''}></label><div class="vc-split">${B('播放参考样本','play:'+v.sample,true)}${B('保存描述','savevoice')}</div><div class="vc-panel"><h3>克隆试音</h3>${area('用此声线朗读新文本','trialText','山里的风停了，故事才刚刚开始。')}${B('生成并播放试音','trial')}</div><div class="vc-danger-zone"><button class="vc-btn danger full" data-act="deletevoice:${v.id}">${I('trash-2')} 删除此音色</button></div><p class="footer-note">删除后，该音色将从音色库移除，已绑定此音色的角色将恢复为未分配状态。</p>`;break;}
-case 'design':h=top(roleName?'确认新角色音色':'设计新音色')+`<div class="vc-note">音色名根据声音特征自动生成，如「开朗青年男性」。${candidate?`当前名称：${E(candidate.name)}`:''}</div>${area('音色描述（保留完整声音细节，可参考评书先生、纪录片旁白等声音风格）','designDescription',candidate?.description||(roleName?book().characters.find(r=>r.name===roleName)?.description:'')||'')}${area('样本朗读内容（留空自动生成适配文本）','designText',candidate?.previewCustomized===false?'':candidate?.previewText||'')}${candidate?.previewCustomized===false&&candidate.previewText?`<p class="vc-sub">适配试听文本：${E(candidate.previewText)}</p>`:''}<div class="vc-split">${B(candidate?'重新生成样本':'生成试听样本','designsample')}${candidate?B('试听样本','play:'+candidate.sample,true):''}</div>${candidate?`<div class="vc-note">候选样本已返回，确认后可复用。</div><button class="vc-btn full" data-act="acceptsample">${roleName?'采用样本并继续配音':'保存到我的音色'}</button>`:''}`;break;
+case 'design':{const dsDesc=candidate?.description||(roleName?book()?.characters.find(r=>r.name===roleName)?.description:'')||'';const dsText=candidate?.previewCustomized===false?'':candidate?.previewText||'';h=top(roleName?'确认新角色音色':'设计新音色')+`<section class="vc-card-group"><div class="vc-f-block"><label class="vc-f-label" for="designDescription">音色描述</label><p class="vc-f-help">描述性别、年龄、音质、语速与声音风格，系统会自动生成易辨认名称（如「开朗青年男性」）。</p><textarea class="vc-f-input vc-f-textarea" id="designDescription" rows="4" placeholder="例如：沉稳克制的青年男声，语速偏慢，略带颗粒感，类似纪录片旁白">${E(dsDesc)}</textarea></div><div class="vc-f-block"><label class="vc-f-label" for="designText"><span>样本朗读内容</span><span class="vc-f-opt">选填</span></label><p class="vc-f-help">留空将自动生成贴合该声线气质的试听文本。</p><textarea class="vc-f-input vc-f-textarea is-sm" id="designText" rows="3" placeholder="留空自动生成适配文本…">${E(dsText)}</textarea></div></section><div class="vc-ds-actions"><button class="vc-btn primary full" data-act="designsample">${I('sparkles')} ${candidate?'重新生成试听样本':'生成试听样本'}</button></div>${candidate?`<section class="vc-card-group vc-ds-cand"><div class="vc-grow-row"><div class="vc-grow-copy"><strong>${E(candidate.name||'候选音色')}</strong><small>候选样本已就绪，试听确认后可复用</small></div><button class="vc-pill-btn" data-act="play:${E(candidate.sample)}">${I('play')} 试听样本</button></div>${candidate.previewCustomized===false&&candidate.previewText?`<div class="vc-f-block vc-ds-preview"><span class="vc-f-opt">适配试听文本</span><p>${E(candidate.previewText)}</p></div>`:''}<div class="vc-f-block"><button class="vc-btn primary full" data-act="acceptsample">${I('check')} ${roleName?'采用样本并继续配音':'保存到我的音色'}</button></div></section>`:''}<p class="vc-sec-foot">使用当前语音引擎（${E(currentTtsName())}）生成参考样本，试听满意后再保存。</p>`;break;}
 case 'roles':{const b=book();h=rolesPageHtml(b,state,autoMode);break;}
 case 'choose':h=top('为'+roleName+'选音色')+`<div class="vc-note">先试听再选用。更换音色后，已有音频保留，后续合成使用新音色。</div><h3>我的音色</h3>${state.voices.map(v=>`<div class="vc-panel"><div class="vc-row"><div style="flex:1"><h3>${E(v.name)}</h3><small>${E(v.description)}</small></div><button class="vc-preset-btn" data-act="trialvoice:${v.id}">${I('play')} 试听</button></div><div class="vc-row" style="margin-top:8px"><span></span>${B('选用','bind:'+v.id,true)}</div></div>`).join('')||'<div class="empty"><p>还没有自己的音色。</p></div>'}<h3 style="margin-top:22px">MiMo 预设</h3>${Bajiao.PRESETS.map(v=>`<div class="vc-preset-row"><div class="vc-preset-title">${I('volume-2')}${E(v)}</div><div style="display:flex;gap:8px"><button class="vc-preset-btn" data-act="preset:${E(v)}">${I('play')} 试听</button><button class="vc-btn secondary" data-act="bind:preset:${E(v)}">选用</button></div></div>`).join('')}`;break;
 case 'llm':case 'mimo':case 'voicepolicy':case 'productionmode':case 'productionpolicy':case 'importpolicy':case 'quality':case 'playbackpolicy':case 'readerpolicy':case 'storagepolicy':h=settingsUI.render(page);break;
 case 'settingshelp':h=settingsUI.help();break;
 case 'about':h=settingsUI.about();break;
-case 'make':h=top('批量制作')+`<h1 class="vc-title">制作 ${selected.length} 个章节</h1><div class="vc-panel"><h3>${E(book().name)}</h3><p class="vc-sub">${book().chapters.filter(c=>selected.includes(c.id)).slice(0,3).map(c=>E(c.title)).join('、')}${selected.length>3?' 等 '+selected.length+' 章':''}</p>${selected.length>3?`<details><summary>查看全部所选章节</summary><p class="vc-sub">${book().chapters.filter(c=>selected.includes(c.id)).map(c=>E(c.title)).join('、')}</p></details>`:''}</div>${menu('clapperboard','制作模式',state.settings.promptMode==='director'?'导演模式 · 角色演绎更丰富（默认）':'快速模式 · 更省 Token、制作更快','go:productionmode')}${menu('brain-circuit','语言模型',E(state.settings.llmModel),'go:llm')}${menu('audio-lines','语音引擎',E(currentTtsName())+(state.settings.ttsProvider&&state.settings.ttsProvider!=='mimo'?' · '+E(state.settings.ttsModel||''):' · 预设 / 参考音频克隆自动选择'),'go:mimo')}${(()=>{const pendRoles=book().characters.filter(r=>r.name!=='旁白'&&r.name!=='广告'&&!r.voice).length;return (state.settings.voiceAdoptionMode==='review'&&pendRoles)?`<div class="vc-note warn">有 ${pendRoles} 个角色音色待确认，先去角色页确认后再制作，未分配音色的角色将等待确认。<br>${L('去角色与音色确认 →','go:roles')}</div>`:'';})()}${menu('workflow','音色分配',state.settings.voiceAdoptionMode==='auto'?'匹配与设计的音色自动采用':'匹配与设计的音色先确认','go:voicepolicy')}${menu('wifi','网络与并发',(state.settings.wifiOnlyProduction?'仅 Wi-Fi':'不限网络')+' · 同时制作 '+state.settings.taskParallel+' 章','go:productionpolicy')}${menu('refresh-cw','失败与重试','LLM '+state.settings.llmRetries+' 次 · TTS '+state.settings.ttsRetries+' 次','go:quality')}<button class="vc-btn full vc-bottom" data-act="enqueue">加入队列并开始制作</button><p class="footer-note">制作使用前台服务在后台继续，系统通知显示进度。你可以主动暂停；被系统终止后可从保存片段继续。</p>`;break;
+case 'make':{
+  const b=book(),selChs=b?b.chapters.filter(c=>selected.includes(c.id)):[];
+  const pendRoles=b?b.characters.filter(r=>r.name!=='旁白'&&r.name!=='广告'&&!r.voice).length:0;
+  const mkRow=(icon,label,val,act)=>`<button type="button" class="vc-mk-row" data-act="${act}"><span class="vc-mk-ico" aria-hidden="true">${I(icon)}</span><span class="vc-mk-label">${label}</span><span class="vc-mk-val"><span>${E(val)}</span>${I('chevron-right')}</span></button>`;
+  const ttsSummary=currentTtsName()+(state.settings.ttsProvider&&state.settings.ttsProvider!=='mimo'&&state.settings.ttsModel?' · '+state.settings.ttsModel:'');
+  h=top('批量制作')+
+    `<section class="vc-card-group vc-mk-hero">`+
+      `<div class="vc-mk-hero-top"><strong>${E(b?.name||'未选择书目')}</strong><span class="vc-mk-count">已选 ${selected.length} 章</span></div>`+
+      `<p class="vc-mk-chs">${selChs.slice(0,3).map(c=>E(c.title)).join('、')}${selected.length>3?' 等 '+selected.length+' 章':''}</p>`+
+      (selected.length>3?`<details class="vc-mk-all"><summary><span>查看全部所选章节</span>${I('chevron-down')}</summary><p>${selChs.map(c=>E(c.title)).join('、')}</p></details>`:'')+
+    `</section>`+
+    (state.settings.voiceAdoptionMode==='review'&&pendRoles?`<button type="button" class="vc-mk-warn" data-act="go:roles">${I('alert-triangle')}<span>有 ${pendRoles} 个角色音色待确认，未分配音色将暂停等待</span><b>去确认 ${I('chevron-right')}</b></button>`:'')+
+    `<div class="vc-sec-label">制作配置</div>`+
+    `<section class="vc-card-group vc-mk-config">`+
+      mkRow('clapperboard','制作模式',state.settings.promptMode==='director'?'导演模式':'快速模式','go:productionmode')+
+      mkRow('brain-circuit','语言模型',state.settings.llmModel||'未配置','go:llm')+
+      mkRow('audio-lines','语音引擎',ttsSummary,'go:mimo')+
+      mkRow('workflow','音色分配',state.settings.voiceAdoptionMode==='auto'?'自动采用':'先确认后采用','go:voicepolicy')+
+      mkRow('wifi','网络与并发',(state.settings.wifiOnlyProduction?'仅 Wi-Fi':'不限网络')+' · '+state.settings.taskParallel+' 章并发','go:productionpolicy')+
+      mkRow('refresh-cw','失败与重试','LLM '+state.settings.llmRetries+' · TTS '+state.settings.ttsRetries,'go:quality')+
+    `</section>`+
+    `<div class="vc-mk-submit-wrap"><button class="vc-btn primary full vc-mk-submit" data-act="enqueue" ${!selected.length?'disabled':''}>${I('play')} 加入队列并开始制作${selected.length?'（'+selected.length+' 章）':''}</button></div>`+
+    `<p class="vc-sec-foot">后台前台服务持续制作，通知栏实时显示进度；可随时暂停或从断点继续。</p>`;
+  break;
+}
 case 'tasks':{const isMaking=t=>['running','queued','waiting','paused','failed'].includes(t.status);const isFinished=t=>['done','cancelled'].includes(t.status);const isActive=t=>['running','queued','paused'].includes(t.status);const isAttention=t=>t.status==='waiting';const hasProducing=state.tasks.some(t=>['queued','running'].includes(t.status)&&!t.pauseRequested);const hasPausedTasks=state.tasks.some(t=>['paused','failed'].includes(t.status)||t.status==='running'&&t.pauseRequested);const ord=(a,b)=>engine.queueOrder(a,b);const makingList=state.tasks.filter(isMaking).sort(ord);const finishedList=state.tasks.filter(isFinished).sort((a,b)=>(b.created||0)-(a.created||0));const activeList=state.tasks.filter(isActive).sort(ord);const attentionList=state.tasks.filter(isAttention).sort(ord);const failedList=state.tasks.filter(t=>t.status==='failed').sort(ord);const cardHeader=(t,draggable=false)=>`<div class="vc-row vc-task-card-header">${draggable?`<button type="button" class="vc-task-drag" data-task-drag="${E(t.id)}" aria-label="拖动调整制作优先级">${I('grip-vertical')}</button>`:''}${T(t.retryWaiting||t.requestRetryCount&&!t.pauseRequested?'自动重试':t.networkWaiting?'等待网络':status(t.status),['failed','waiting'].includes(t.status)?'warn':t.status==='running'?'running':'')}${isFinished(t)?L(I('x')+'清除','removetask:'+t.id):`<small role="status" data-task-retry>${E(Bajiao.taskRetryMessage(t)||t.phase||'')}</small>`}</div>`;const card=t=>{const missingData=isMissingData(t.message);let b=null,c=null;try{b=engine.book(t.bookId);c=engine.chapter(t.bookId,t.chapterId);}catch(e){b=null;c=null;}const { done, total, pct } = taskProductionMetrics(t, c);if(!b||!c){return `<div class="vc-panel">${cardHeader(t)}<h3 style="margin-top:14px">关联内容已移除</h3><p>该任务对应的书籍或章节已不存在，可安全移除此条记录，不影响其他任务。</p><div class="vc-meter"><span style="width:${pct}%"></span></div><p class="vc-sub">${t.skipped?'全部跳过 '+t.skipped+' 段，未生成音频':done+' / '+(total||'—')+' 句'}${missingData?'<br><small>可恢复本章，其他章节和音频会保留</small>':''}</p>${t.message?'<div class="vc-sub vc-task-error" role="status">'+errorMarkup(t.error||t.message)+'</div>':''}${isFinished(t)?'':`<div class="vc-row"><span></span>${L(I('x')+'清除','removetask:'+t.id)}</div>`}</div>`;}let acts='';const pendOrder=!['done','cancelled'].includes(t.status);if(pendOrder){const sibs=engine.pendingOrder();const si=sibs.findIndex(o=>o.id===t.id);if(si>0)acts+=`<button class="vc-link" data-act="tasktop:${t.id}" aria-label="优先级置顶" title="置顶">${I('chevrons-up')}</button>`;}
 if(t.status==='waiting')acts+=L('去标注页确认','task:'+t.id);else if(missingData&&(t.status==='paused'||t.status==='failed')){acts+=L('恢复本章','recovertask:'+t.id)+L('移除任务','removetask:'+t.id);}else if(['paused','failed'].includes(t.status)){acts+=L('处理标注','task:'+t.id);acts+=L('继续 / 重试','resume:'+t.id);}else if(t.status==='running')acts+=t.resumeRequested?T('正在接续'):t.pauseRequested?L('继续','resume:'+t.id):L('暂停','pause:'+t.id);else if(t.status==='queued')acts+=L(t.retryWaiting?'立即重试':'优先开始','resume:'+t.id)+L('暂停','pause:'+t.id);else if(t.status==='done'){let canListen=false;try{canListen=!!engine.chapter(t.bookId,t.chapterId).audio;}catch(e){}if(canListen)acts+=`<button class="vc-btn primary" data-act="listentask:${t.id}">开始听书</button>`+L(I('download')+'导出 WAV','exportchapter:'+t.bookId+':'+t.chapterId);acts+=L('重新制作','remake:'+t.id);}else if(t.status==='cancelled')acts+=L('重新制作','remake:'+t.id);if(!['done','cancelled'].includes(t.status))acts+=L(I('x')+'取消','cancel:'+t.id);return `<div class="vc-panel vc-card-clickable vc-task-card" data-task-id="${E(t.id)}" data-act="task:${t.id}">${cardHeader(t,taskTab==='active'&&pendOrder)}<h3 class="vc-task-title">${E(c.title)}</h3><p class="vc-task-book">${E(b.name)}</p><div class="vc-meter"><span style="width:${pct}%"></span></div><p class="vc-sub">${t.skipped?'全部跳过 '+t.skipped+' 段，未生成音频':done+' / '+(total||'—')+' 句'}${missingData?'<br><small>可恢复本章，其他章节和音频会保留</small>':''}</p>${t.message?'<div class="vc-sub vc-task-error" role="status">'+errorMarkup(t.error||t.message)+'</div>':''}<div class="vc-task-card-actions">${acts}</div></div>`;};
 const tabBtn=(id,label,n)=>`<button class="${taskTab===id?'active':''}" data-act="tasktab:${id}">${label} · ${n}</button>`;
@@ -1134,80 +1186,48 @@ case 'storage':{
       }
     }
   }
-  const listenedMb = (listenedBytes / (1024 * 1024)).toFixed(1);
-  const unlistenedMb = (unlistenedBytes / (1024 * 1024)).toFixed(1);
+  const otherBytes = Math.max(0, totalBytes - listenedBytes - unlistenedBytes);
+  const listenedMb = (listenedBytes / 1048576).toFixed(1);
+  const unlistenedMb = (unlistenedBytes / 1048576).toFixed(1);
+  const otherMb = (otherBytes / 1048576).toFixed(1);
   const listPct = totalBytes > 0 ? Math.round((listenedBytes / totalBytes) * 100) : 0;
   const unlistPct = totalBytes > 0 ? Math.round((unlistenedBytes / totalBytes) * 100) : 0;
-  const otherPct = Math.max(0, 100 - listPct - unlistPct);
+  const otherPct = totalBytes > 0 ? Math.max(0, 100 - listPct - unlistPct) : 0;
+  const cleanRow = (title, desc, btnLabel, act, tone = 'neutral', disabled = false) =>
+    `<div class="vc-grow-row"><div class="vc-grow-copy"><strong>${title}</strong><small>${desc}</small></div><button class="vc-pill-btn ${tone}" data-act="${act}" ${disabled?'disabled':''}>${btnLabel}</button></div>`;
+  const booksWithAudio = engine.state.books.filter(b => b.archived || b.chapters.some(c => c.audio));
+  const statusBanner = !storageStats ? `<div class="vc-st-status" role="status" aria-busy="${storageLoadPending}">${storageError ? `${errorMarkup(storageError)}<button class="vc-pill-btn" data-act="refreshstorage">重新读取</button>` : '<span>正在读取设备真实存储数据…</span>'}</div>` : '';
   h = top('管理音频') + `
-    <div class="vc-panel">
-      <div class="vc-row" style="margin-bottom: 8px;">
-        <span class="vc-kicker">音频占用</span>
-        <button class="vc-btn secondary" style="padding: 4px 10px; font-size: 0.8rem;" data-act="refreshstorage">${I('refresh-cw')} 刷新空间</button>
+    <section class="vc-card-group vc-st-hero vc-stat-card">
+      ${statusBanner}
+      <div class="vc-st-hero-top">
+        <div class="vc-st-size">${storageStats ? `${statsMb}<small>MB</small>` : '<small>读取中…</small>'}</div>
+        <span class="vc-st-files">${storageStats ? storageStats.fileCount + ' 个音频文件' : '正在统计文件…'}</span>
       </div>
-      <div class="vc-storage-ratio-card">
-        <div class="vc-storage-ratio-header">
-          <strong>占用存储空间：${statsMb} MB</strong>
-          <small style="color:var(--vc-sub);">${storageStats ? storageStats.fileCount : totalAudioCount} 个音频文件</small>
-        </div>
-        <div class="vc-storage-bar">
-          <div class="vc-bar-segment listened" style="width:${listPct}%;" title="已听完缓存: ${listenedMb}MB"></div>
-          <div class="vc-bar-segment unlistened" style="width:${unlistPct}%;" title="待听音频: ${unlistenedMb}MB"></div>
-          <div class="vc-bar-segment other" style="width:${otherPct}%;" title="其他/底模数据"></div>
-        </div>
-        <div class="vc-storage-legend">
-          <span><span class="vc-dot listened"></span>已听完缓存 (${listenedMb}MB · ${totalListenedCount}章)</span>
-          <span><span class="vc-dot unlistened"></span>待听音频 (${unlistenedMb}MB · ${totalUnlistenedCount}章)</span>
-          <span><span class="vc-dot other"></span>分句/中间与样本 (${(Math.max(0,totalBytes-listenedBytes-unlistenedBytes)/1048576).toFixed(1)}MB)</span>
-        </div>
+      <div class="vc-st-bar" role="img" aria-label="存储占比：已听完 ${listPct}%，待听 ${unlistPct}%，中间与样本 ${otherPct}%">
+        ${listPct > 0 ? `<span class="vc-st-seg is-listened" style="flex:${listPct} 0 0" title="已听完缓存: ${listenedMb} MB"></span>` : ''}
+        ${unlistPct > 0 ? `<span class="vc-st-seg is-unlistened" style="flex:${unlistPct} 0 0" title="待听音频: ${unlistenedMb} MB"></span>` : ''}
+        ${otherPct > 0 ? `<span class="vc-st-seg is-other" style="flex:${otherPct} 0 0" title="中间与样本: ${otherMb} MB"></span>` : ''}
       </div>
-    </div>
-    <div class="vc-panel">
-      <h3>手动清理</h3>
-      <div class="vc-action-item">
-        <div class="vc-action-info">
-          <strong>释放全部已听完章节音频</strong>
-          <small style="color:var(--vc-sub);">一键释放所有书籍已听完章节，安全不影响后续阅读</small>
-        </div>
-        <button class="vc-btn secondary" data-act="clearalllistened" ${totalListenedCount===0?'disabled':''}>一键释放已听</button>
+      <div class="vc-st-legend">
+        <div class="vc-st-leg-item"><span class="k"><i class="is-listened"></i>已听完</span><span class="v">${listenedMb} MB</span><small>${totalListenedCount} 章</small></div>
+        <div class="vc-st-leg-item"><span class="k"><i class="is-unlistened"></i>待听</span><span class="v">${unlistenedMb} MB</span><small>${totalUnlistenedCount} 章</small></div>
+        <div class="vc-st-leg-item"><span class="k"><i class="is-other"></i>中间与样本</span><span class="v">${otherMb} MB</span><small>含单句与底模</small></div>
       </div>
-      <div class="vc-action-item">
-        <div class="vc-action-info">
-          <strong>清理 7 天前未听音频</strong>
-          <small style="color:var(--vc-sub);">自动扫描释放超过 7 天未听的历史生成章节音频</small>
-        </div>
-        <button class="vc-btn secondary" data-act="clearexpired">清理7天前未听</button>
-      </div>
-      <div class="vc-action-item">
-        <div class="vc-action-info">
-          <strong>仅保留当前播放书目</strong>
-          <small style="color:var(--vc-sub);">仅保留当前正在听的有声书音频，其他在追书籍转为文本档</small>
-        </div>
-        <button class="vc-btn secondary" data-act="keeponlycurrent">仅留当前书籍</button>
-      </div>
-      <div class="vc-action-item">
-        <div class="vc-action-info">
-          <strong>清理无引用孤儿音频</strong>
-          <small style="color:var(--vc-sub);">扫描清理已删除章节遗留的废弃音频缓存</small>
-        </div>
-        <button class="vc-btn secondary" data-act="cleargc">扫描孤儿文件</button>
-      </div>
-      <div class="vc-action-item">
-        <div class="vc-action-info">
-          <strong>清理冗余中间音频</strong>
-          <small style="color:var(--vc-sub);">清理已完成章节的重试原始录音与旧版成品，保留听书音频与单句</small>
-        </div>
-        <button class="vc-btn secondary" data-act="compactaudio">清理冗余音频</button>
-      </div>
-      <div class="vc-action-item">
-        <div class="vc-action-info">
-          <strong>清空全部有声书音频</strong>
-          <small style="color:var(--vc-sub);">释放所有音频文件，保留所有书籍分句与角色配置</small>
-        </div>
-        <button class="vc-btn secondary danger" data-act="clearallaudio" ${totalAudioCount===0?'disabled':''}>清空音频</button>
-      </div>
-    </div>
-    ${(()=>{const booksWithAudio=engine.state.books.filter(b=>b.archived||b.chapters.some(c=>c.audio));if(!booksWithAudio.length)return '';return '<div class="vc-panel"><h3>按书籍管理</h3>'+booksWithAudio.map(b=>{const audioChs=b.chapters.filter(c=>c.audio),listenedChs=audioChs.filter(c=>c.listened),bytes=audioChs.reduce((sum,c)=>sum+(fileSizes[c.audio]||0),0),mb=(bytes/1048576).toFixed(1);return `<div class="vc-storage-book-card"><div class="vc-row"><strong>${E(b.name)}</strong><small>${audioChs.length} 章 · ${mb} MB${b.archived?' · 已归档':''}</small></div><div class="vc-row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="vc-btn secondary" data-act="clearbooklistened:${E(b.id)}" ${listenedChs.length?'':'disabled'}>释放已听 (${listenedChs.length})</button><button class="vc-btn secondary" data-act="clearbookaudio:${E(b.id)}" ${audioChs.length?'':'disabled'}>释放全部</button><button class="vc-btn secondary" data-act="archivebook:${E(b.id)}">${b.archived?'取消归档':'归档释放'}</button></div></div>`;}).join('')+'</div>';})()}
+    </section>
+    <div class="vc-sec-label">快捷清理</div>
+    <section class="vc-card-group">
+      ${cleanRow('释放全部已听完章节','安全释放已听完音频，不影响原文阅读','一键释放','clearalllistened','accent',totalListenedCount===0)}
+      ${cleanRow('清理 7 天前未听音频','自动扫描超过 7 天未听的历史生成章节','清理','clearexpired','neutral')}
+      ${cleanRow('清理冗余中间音频','移除重试原始录音与旧版成品，保留成品与单句','清理','compactaudio','neutral')}
+      ${cleanRow('清理无引用孤儿音频','扫描已删除章节遗留的废弃缓存文件','扫描','cleargc','neutral')}
+      ${cleanRow('仅保留当前播放书目','其他在追书籍音频释放，转为纯文本','释放','keeponlycurrent','neutral')}
+      ${cleanRow('清空全部有声书音频','释放所有音频文件，保留分句与角色音色配置','清空','clearallaudio','danger',totalAudioCount===0)}
+    </section>
+    ${booksWithAudio.length ? `<div class="vc-sec-label">按书籍管理</div><section class="vc-card-group">${booksWithAudio.map(b=>{
+      const audioChs=b.chapters.filter(c=>c.audio),listenedChs=audioChs.filter(c=>c.listened),bytes=audioChs.reduce((sum,c)=>sum+(fileSizes[c.audio]||0),0),mb=(bytes/1048576).toFixed(1);
+      return `<div class="vc-st-book-row${b.archived?' is-archived':''}"><div class="vc-st-book-head"><strong>${E(b.name)}</strong><small>${audioChs.length} 章 · ${mb} MB${b.archived?' · 已归档':''}</small></div><div class="vc-st-book-acts"><button class="vc-pill-btn accent" data-act="clearbooklistened:${E(b.id)}" ${listenedChs.length?'':'disabled'}>释放已听 (${listenedChs.length})</button><button class="vc-pill-btn neutral" data-act="clearbookaudio:${E(b.id)}" ${audioChs.length?'':'disabled'}>释放全部</button><button class="vc-pill-btn neutral" data-act="archivebook:${E(b.id)}">${b.archived?'取消归档':'归档释放'}</button></div></div>`;
+    }).join('')}</section>` : ''}
   `;
   break;
 }

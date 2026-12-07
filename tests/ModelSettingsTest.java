@@ -75,6 +75,36 @@ public final class ModelSettingsTest {
         require(ttsApplied.getString("ttsProvider").equals("minimax"));
         require(ttsApplied.getString("ttsBase").equals("https://api.minimaxi.com/v1"));
         require(ttsApplied.getString("ttsModel").equals("speech-2.6-hd"));
-        System.out.println("PASS ModelSettings: "+checks+" checks (temporary credentials, per-provider TTS isolation, address binding, clear/replace, timeout bounds, patch isolation)");
+        // Per-provider isolated LLM credentials, multi-custom IDs, deletion, endpoints and redaction
+        JSONObject dsSettings=new JSONObject().put("llmProvider","deepseek").put("llmProtocol","openai").put("llmBase","https://api.deepseek.com/v1").put("llmModel","deepseek-chat");
+        JSONObject withDs=ModelSettings.credentials("llm",dsSettings,new JSONObject().put("operation","replace").put("key","ds-secret-key"),existing);
+        require(ModelSettings.llmConfigured(withDs,"deepseek"));
+        require(ModelSettings.llmConfigured(withDs,"other"));
+        require(ModelSettings.requestHeaders(dsSettings,withDs,false).get("Authorization").equals("Bearer ds-secret-key"));
+        require(ModelSettings.requestHeaders(settings,withDs,false).get("Authorization").equals("Bearer old-key"));
+        JSONObject custom1Settings=new JSONObject().put("llmProvider","custom_1").put("llmProtocol","openai").put("llmBase","https://relay1.example/v1").put("llmModel","relay-model");
+        JSONObject custom1Headers=new JSONObject().put("operation","replace").put("key","relay1-secret").put("headers",new JSONArray().put(new JSONObject().put("name","X-Relay").put("value","relay1-hdr-secret")));
+        JSONObject withCustom1=ModelSettings.credentials("llm",custom1Settings,custom1Headers,withDs);
+        require(ModelSettings.llmConfigured(withCustom1,"custom_1"));
+        require(ModelSettings.llmConfigured(withCustom1,"deepseek"));
+        require(ModelSettings.requestHeaders(custom1Settings,withCustom1,false).get("X-Relay").equals("relay1-hdr-secret"));
+        require(ModelSettings.redact("leak ds-secret-key relay1-secret relay1-hdr-secret old-key",withCustom1).equals("leak [已隐藏] [已隐藏] [已隐藏] [已隐藏]"));
+        JSONObject llmSummary=ModelSettings.llmProvidersSummary(withCustom1);
+        require(llmSummary.getJSONObject("deepseek").getBoolean("configured"));
+        require(llmSummary.getJSONObject("custom_1").getBoolean("configured"));
+        require(!llmSummary.toString().contains("ds-secret-key"));
+        require(!llmSummary.toString().contains("relay1-secret"));
+        // Switching back to deepseek with operation=keep succeeds without re-entering key
+        JSONObject backToDs=ModelSettings.credentials("llm",dsSettings,new JSONObject().put("deleteProviders",new JSONArray().put("custom_1")),withCustom1);
+        require(ModelSettings.llmConfigured(backToDs,"deepseek"));
+        require(!ModelSettings.llmConfigured(backToDs,"custom_1"));
+        require(backToDs.getString("llmKey").equals("ds-secret-key"));
+        // Dynamic provider ID validation & built-in endpoints (Gemini / Zhipu)
+        JSONObject appliedDs=ModelSettings.apply("llm",previous,new JSONObject().put("llmProvider","deepseek").put("llmBase","https://api.deepseek.com/v1").put("llmModel","deepseek-chat").put("llmProfiles",new JSONObject().put("deepseek",new JSONObject().put("llmModel","deepseek-chat"))));
+        require(appliedDs.getString("llmProvider").equals("deepseek"));
+        rejects(()->ModelSettings.apply("llm",previous,new JSONObject().put("llmProvider","../bad")));
+        require(ModelSettings.endpoint(new JSONObject().put("llmBase","https://generativelanguage.googleapis.com/v1beta/openai").put("llmProtocol","openai"),false).equals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"));
+        require(ModelSettings.endpoint(new JSONObject().put("llmBase","https://open.bigmodel.cn/api/paas/v4").put("llmProtocol","openai"),false).equals("https://open.bigmodel.cn/api/paas/v4/chat/completions"));
+        System.out.println("PASS ModelSettings: "+checks+" checks (temporary credentials, per-provider LLM & TTS isolation, multi-custom providers, address binding, clear/replace, timeout bounds, patch isolation)");
     }
 }

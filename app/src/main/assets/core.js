@@ -4,6 +4,7 @@ const AudioQuality=typeof module==='object'&&module.exports?require('./audio-qua
 const ModelPrompts=typeof module==='object'&&module.exports?require('./model-prompts.js'):globalThis.BajiaoModelPrompts;
 const {Scheduler}=typeof module==='object'&&module.exports?require('./model-scheduler.js'):globalThis.BajiaoModelScheduler;
 const Settings=typeof module==='object'&&module.exports?require('./settings-model.js'):globalThis.BajiaoSettings;
+const LlmProviders=typeof module==='object'&&module.exports?require('./llm-providers.js'):globalThis.BajiaoLlmProviders;
 const TtsAdapters=typeof module==='object'&&module.exports?require('./tts-adapters.js'):globalThis.BajiaoTtsAdapters;
 const TextUtils=typeof module==='object'&&module.exports?require('./text-utils.js'):globalThis.BajiaoTextUtils;
 const VoiceMatching=typeof module==='object'&&module.exports?require('./voice-matching.js'):globalThis.BajiaoVoiceMatching;
@@ -641,29 +642,15 @@ class Engine{
  }
  wakeRequestRetries(){for(const wake of [...(this._requestRetryWaiters||[])])if(wake.shouldPause?.())wake();}
  async llm(prompt,options={}){
-  const st=this.state.settings,isMiniMax=/MiniMax|M3/i.test(st.llmModel)||String(st.llmBase||'').includes('minimax');
-  const isMiMo=/^mimo-v(?:2\.6-(?:flash|pro|pro-ultraspeed)|2\.5(?:-pro)?)$/.test(st.llmModel||'');
-  const budget=Math.max(256,Math.min(12000,Number(options.maxTokens)||12000));
-  let r,text,finish;
-  if(st.llmProtocol==='anthropic'){
-   r=await this.request('llm',{model:st.llmModel,max_tokens:budget,system:ModelPrompts.system,messages:[{role:'user',content:prompt}]});
-   text=(r.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('');finish=r.stop_reason;
-  }else if(st.llmProtocol==='responses'){
-   r=await this.request('llm',{model:st.llmModel,instructions:ModelPrompts.system,input:prompt,max_output_tokens:budget,store:false});
-   const content=(r.output||[]).filter(x=>x.type==='message').flatMap(x=>x.content||[]);
-   if(content.some(x=>x.type==='refusal')){const e=new ApiError('内容审核未通过',0,false);e.code='1027';e.provider='llm';throw e;}
-   if(r.status==='failed')throw new ApiError(r.error?.message||'语言模型请求失败',0,false);
-   text=content.filter(x=>x.type==='output_text').map(x=>x.text).join('');finish=r.incomplete_details?.reason==='max_output_tokens'?'length':r.incomplete_details?.reason==='content_filter'?'content_filter':r.status==='incomplete'?'length':r.status;
-  }else{
-   const body={model:st.llmModel,temperature:0.3,messages:[{role:'system',content:ModelPrompts.system},{role:'user',content:prompt}]};
-   body[isMiMo?'max_completion_tokens':'max_tokens']=budget;
-   if(isMiniMax||isMiMo)body.thinking={type:'disabled'};
-   if(isMiMo&&options.json!==false)body.response_format={type:'json_object'};
-   r=await this.request('llm',body);text=r.choices?.[0]?.message?.content;finish=r.choices?.[0]?.finish_reason;
-  }
-  if(finish==='length'||finish==='max_tokens')throw new LlmOutputError('语言模型输出被截断，请减少批次','truncated');
-  if(['content_filter','refusal'].includes(finish)){const e=new ApiError('内容审核未通过',0,false);e.code='1027';e.provider='llm';throw e;}
-  try{return parseJson(text);}catch(e){throw new LlmOutputError(e.message);}
+  const st=this.state.settings,budget=Math.max(256,Math.min(12000,Number(options.maxTokens)||12000));
+  const body=LlmProviders.buildLlmRequest(st,{system:ModelPrompts.system,prompt,maxTokens:budget,json:options.json!==false});
+  const r=await this.request('llm',body);
+  const parsed=LlmProviders.parseLlmResponse(st,r);
+  if(parsed.refused){const e=new ApiError(parsed.errorMessage||'内容审核未通过',0,false);e.code='1027';e.provider='llm';throw e;}
+  if(parsed.finishReason==='failed')throw new ApiError(parsed.errorMessage||'语言模型请求失败',0,false);
+  if(parsed.finishReason==='length'||parsed.finishReason==='max_tokens')throw new LlmOutputError('语言模型输出被截断，请减少批次','truncated');
+  if(['content_filter','refusal'].includes(parsed.finishReason)){const e=new ApiError('内容审核未通过',0,false);e.code='1027';e.provider='llm';throw e;}
+  try{return parseJson(parsed.text);}catch(e){throw new LlmOutputError(e.message);}
  }
  async saveSpeechAudio(base64,text,options={}){
   options.budget=options.budget||this.speechRetryBudget(options);

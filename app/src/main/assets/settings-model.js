@@ -1,9 +1,10 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.BajiaoSettings=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
 const Tts=typeof module==='object'&&module.exports?require('./tts-adapters.js'):globalThis.BajiaoTtsAdapters;
+const Llm=typeof module==='object'&&module.exports?require('./llm-providers.js'):globalThis.BajiaoLlmProviders;
 const VERSION=5;
-const PROTOCOLS=[['openai','OpenAI Chat Completions'],['responses','OpenAI Responses'],['anthropic','Anthropic Messages']];
-const PROVIDERS=[{id:'other',name:'其他',base:'',protocol:'openai'},{id:'openai',name:'OpenAI',base:'https://api.openai.com/v1',protocol:'openai'},{id:'anthropic',name:'Anthropic',base:'https://api.anthropic.com/v1',protocol:'anthropic'},{id:'minimax',name:'MiniMax',base:'https://api.minimax.cn/v1',protocol:'openai'},{id:'mimo',name:'MiMo',base:'https://api.xiaomimimo.com/v1',protocol:'openai'}];
+const PROTOCOLS=Llm?Llm.PROTOCOLS:[['openai','OpenAI Chat Completions'],['responses','OpenAI Responses'],['anthropic','Anthropic Messages']];
+const PROVIDERS=Llm?Llm.PROVIDERS:[{id:'other',name:'自定义',base:'',protocol:'openai',defaultModel:'',models:[],capabilities:{isCustom:true}}];
 const TTS_PROVIDERS=Tts?Tts.PROVIDERS:Object.freeze([{id:'mimo',name:'MiMo',protocol:'mimo',base:'https://api.xiaomimimo.com/v1',defaultModel:'mimo-v2.5-tts',models:['mimo-v2.5-tts'],defaultVoices:{narrator:'preset:白桦',maleLead:'preset:苏打',femaleLead:'preset:冰糖'}}]);
 const TTS_PROTOCOLS=Tts?Tts.PROTOCOLS:Object.freeze([['mimo','MiMo Chat Audio']]);
 const PRESETS=Object.freeze(['默认嗓音','冰糖','茉莉','苏打','白桦','Mia','Chloe','Milo','Dean']);
@@ -13,13 +14,13 @@ defaults.autoCheckUpdates=true;
 defaults.appTheme='system';
 defaults.ttsContentRejectedMode='review';
 Object.assign(defaults,{
- llmProvider:'other',llmProviderName:'',llmModels:[],
+ llmProvider:'other',llmProviderName:'',llmModels:[],llmProfiles:{},
  ttsProvider:'mimo',ttsProviderName:'',ttsProtocol:'mimo',ttsBase:'https://api.xiaomimimo.com/v1',ttsModel:'mimo-v2.5-tts',ttsModels:['mimo-v2.5-tts'],ttsProfiles:{},defaultVoicesByProvider:{}
 });
 Object.defineProperty(defaults,'retries',{get(){return this.llmRetries;}});
 const DEFAULTS=Object.freeze(defaults);
 const PAGE_KEYS=Object.freeze({
- llm:['llmProvider','llmProviderName','llmProtocol','llmBase','llmModel','llmModels'],
+ llm:['llmProvider','llmProviderName','llmProtocol','llmBase','llmModel','llmModels','llmProfiles'],
  mimo:['ttsProvider','ttsProviderName','ttsProtocol','ttsBase','ttsModel','ttsModels','ttsProfiles'],
  productionmode:['promptMode','speakerUncertaintyMode','speakerThreshold','roleMergeMode'],
  voicepolicy:['voiceAdoptionMode','usePresets','defaultVoices'],
@@ -34,6 +35,21 @@ const clone=value=>JSON.parse(JSON.stringify(value));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function integer(value,min,max){if(typeof value!=='number'&&(typeof value!=='string'||!/^\d+$/.test(value.trim())))return null;const n=Number(value);return Number.isSafeInteger(n)&&n>=min&&n<=max?n:null;}
 function ttsProviderMeta(id){return TTS_PROVIDERS.find(p=>p.id===id)||TTS_PROVIDERS[0];}
+function llmProviderMeta(id,profiles=null,fallbackName=''){return Llm?Llm.providerMeta(id,profiles,fallbackName):(PROVIDERS.find(p=>p.id===id)||PROVIDERS[0]);}
+function isCustomLlmProvider(id){return Llm?Llm.isCustomId(id):id==='other';}
+function normalizeLlmProfiles(raw){
+ const out={};
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return out;
+ for(const [id,entry] of Object.entries(raw)){
+  if((Llm?!Llm.validProviderId(id):!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id))||!entry||typeof entry!=='object'||Array.isArray(entry))continue;
+  const proto=PROTOCOLS.some(([p])=>p===entry.llmProtocol)?entry.llmProtocol:(llmProviderMeta(id).protocol||'openai');
+  const base=typeof entry.llmBase==='string'?entry.llmBase.trim().replace(/\/+$/,''):'';
+  const model=typeof entry.llmModel==='string'?entry.llmModel.trim():'';
+  const models=[...new Set((Array.isArray(entry.llmModels)?entry.llmModels:[]).concat(model||[]).filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim()))];
+  out[id]={llmProviderName:typeof entry.llmProviderName==='string'?entry.llmProviderName.trim():'',llmProtocol:proto,llmBase:base,llmModel:model,llmModels:models};
+ }
+ return out;
+}
 function defaultVoicesFor(settings={}){
  const meta=ttsProviderMeta(settings.ttsProvider||'mimo');
  return clone(meta.defaultVoices||DEFAULT_VOICES);
@@ -59,9 +75,15 @@ function normalize(saved={},legacySpeed){
  if(!['system','light','dark'].includes(s.appTheme))s.appTheme='system';
  if(!['fast','director'].includes(s.promptMode))s.promptMode=DEFAULTS.promptMode;
  if(!PROTOCOLS.some(([id])=>id===s.llmProtocol))s.llmProtocol='openai';
- if(!PROVIDERS.some(p=>p.id===s.llmProvider))s.llmProvider='other';
+ if(!(Llm?Llm.validProviderId(s.llmProvider):PROVIDERS.some(p=>p.id===s.llmProvider)))s.llmProvider='other';
+ s.llmProfiles=normalizeLlmProfiles(saved.llmProfiles);
+ const llmMeta=llmProviderMeta(s.llmProvider,s.llmProfiles,s.llmProviderName);
  s.llmProviderName=typeof s.llmProviderName==='string'?s.llmProviderName:'';
- s.llmModels=[...new Set((Array.isArray(saved.llmModels)?saved.llmModels:[]).concat(s.llmModel||[]).filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim()))];
+ if(!isCustomLlmProvider(s.llmProvider)){
+  if(!s.llmBase&&llmMeta.base)s.llmBase=llmMeta.base;
+  if(!s.llmModel&&llmMeta.defaultModel)s.llmModel=llmMeta.defaultModel;
+ }
+ s.llmModels=[...new Set((Array.isArray(saved.llmModels)?saved.llmModels:[]).concat(!isCustomLlmProvider(s.llmProvider)&&!Array.isArray(saved.llmModels)?(llmMeta.models||[]):[],s.llmModel||[]).filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim()))];
  // TTS provider settings with full backward compatibility to MiMo defaults
  if(!TTS_PROVIDERS.some(p=>p.id===s.ttsProvider))s.ttsProvider='mimo';
  const ttsMeta=ttsProviderMeta(s.ttsProvider);
@@ -122,10 +144,14 @@ function validate(page,draft,voices=[],{requireModel=true}={}){
   try{const url=new URL(value.llmBase);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error();}catch{errors.llmBase='请输入不含账号、查询参数和片段的 HTTPS 服务地址。';}
   if(requireModel&&!value.llmModel)errors.llmModel='请填写或选择模型 ID。';
   if(!PROTOCOLS.some(([id])=>id===value.llmProtocol))errors.llmProtocol='请选择 API 格式。';
-  if(!PROVIDERS.some(p=>p.id===value.llmProvider))errors.llmProvider='请选择提供商。';
+  if(!(Llm?Llm.validProviderId(value.llmProvider):PROVIDERS.some(p=>p.id===value.llmProvider)))errors.llmProvider='请选择提供商。';
   value.llmProviderName=String(value.llmProviderName||'').trim();
-  if(value.llmProvider==='other'&&!value.llmProviderName)value.llmProviderName='其他';
+  if(isCustomLlmProvider(value.llmProvider)&&!value.llmProviderName)value.llmProviderName=value.llmProvider==='other'?'自定义':'自定义服务';
   value.llmModels=[...new Set((Array.isArray(value.llmModels)?value.llmModels:[]).concat(value.llmModel||[]).filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim()))];
+  value.llmProfiles=normalizeLlmProfiles(value.llmProfiles);
+  if(!errors.llmProvider){
+   value.llmProfiles[value.llmProvider]={llmProviderName:value.llmProviderName,llmProtocol:value.llmProtocol,llmBase:value.llmBase,llmModel:value.llmModel,llmModels:[...value.llmModels]};
+  }
  }
  if(page==='mimo'){
   if(!TTS_PROVIDERS.some(p=>p.id===value.ttsProvider))errors.ttsProvider='请选择语音引擎提供商。';
@@ -157,6 +183,57 @@ class Draft{
  set(key,value){const before=JSON.stringify(this.value);if(key.startsWith('defaultVoices.'))this.value.defaultVoices[key.split('.')[1]]=value;else this.value[key]=value;if(before!==JSON.stringify(this.value)){this.revision++;this.errors={};this.error='';}}
  setCredential(operation,key=''){if(this.credential.operation!==operation||this.credential.key!==key){this.credential={...this.credential,operation,key};this.revision++;this.error='';this.errors={};}}
  setHeaders(headers){if(!same(this.credential.headers,headers)){this.credential.headers=clone(headers);this.revision++;this.error='';this.errors={};}}
+ switchLlmProvider(providerId,savedHeaders=[]){
+  if(this.page!=='llm')return;
+  const current=this.value.llmProvider||'other';
+  this.value.llmProfiles=normalizeLlmProfiles(this.value.llmProfiles);
+  if(current&&(this.value.llmBase||this.value.llmModel||this.value.llmProviderName||this.value.llmProfiles[current]||!isCustomLlmProvider(current))){
+   this.value.llmProfiles[current]={llmProviderName:String(this.value.llmProviderName||'').trim(),llmProtocol:this.value.llmProtocol||'openai',llmBase:String(this.value.llmBase||'').trim().replace(/\/+$/,''),llmModel:String(this.value.llmModel||'').trim(),llmModels:clone(this.value.llmModels||[])};
+  }
+  const nextId=(Llm?Llm.validProviderId(providerId):true)?providerId:'other';
+  const nextMeta=llmProviderMeta(nextId,this.value.llmProfiles);
+  const custom=isCustomLlmProvider(nextId);
+  const saved=this.value.llmProfiles[nextId]||{};
+  this.value.llmProvider=nextId;
+  this.value.llmProviderName=custom?(saved.llmProviderName||''):nextMeta.name;
+  this.value.llmProtocol=saved.llmProtocol||nextMeta.protocol||'openai';
+  this.value.llmBase=saved.llmBase||(custom?'':nextMeta.base||'');
+  this.value.llmModel=saved.llmModel||(custom?'':nextMeta.defaultModel||'');
+  this.value.llmModels=[...new Set([...(saved.llmModels||[]),...(custom?[]:(nextMeta.models||[])),this.value.llmModel].filter(Boolean))];
+  this.baseHeaders=clone(savedHeaders||[]);
+  const deleted=this.credential.deleteProviders?{deleteProviders:[...this.credential.deleteProviders]}:{};
+  this.credential={operation:'keep',key:'',headers:clone(savedHeaders||[]),...deleted};
+  this.availableModels=null;this.modelMessage='';this.addingModel=false;this.newModel='';
+  this.revision++;this.errors={};this.error='';
+ }
+ createCustomLlmProvider(name=''){
+  if(this.page!=='llm')return null;
+  this.value.llmProfiles=normalizeLlmProfiles(this.value.llmProfiles);
+  const current=this.value.llmProvider||'other';
+  if(current&&(this.value.llmBase||this.value.llmModel||this.value.llmProviderName||this.value.llmProfiles[current]||!isCustomLlmProvider(current))){
+   this.value.llmProfiles[current]={llmProviderName:String(this.value.llmProviderName||'').trim(),llmProtocol:this.value.llmProtocol||'openai',llmBase:String(this.value.llmBase||'').trim().replace(/\/+$/,''),llmModel:String(this.value.llmModel||'').trim(),llmModels:clone(this.value.llmModels||[])};
+  }
+  const nextId=Llm?Llm.nextCustomId(this.value.llmProfiles):('custom_'+Date.now().toString(36));
+  this.value.llmProfiles[nextId]={llmProviderName:String(name||'').trim(),llmProtocol:'openai',llmBase:'',llmModel:'',llmModels:[]};
+  this.switchLlmProvider(nextId,[]);
+  if(name)this.value.llmProviderName=String(name).trim();
+  return nextId;
+ }
+ removeCustomLlmProvider(providerId,fallbackId='deepseek',fallbackHeaders=[]){
+  if(this.page!=='llm'||!isCustomLlmProvider(providerId))return;
+  this.value.llmProfiles=normalizeLlmProfiles(this.value.llmProfiles);
+  delete this.value.llmProfiles[providerId];
+  const deleted=new Set(this.credential.deleteProviders||[]);
+  deleted.add(providerId);
+  this.credential.deleteProviders=[...deleted];
+  if(this.value.llmProvider===providerId){
+   const target=fallbackId&&fallbackId!==providerId?fallbackId:'deepseek';
+   this.value.llmProvider='';
+   this.switchLlmProvider(target,fallbackHeaders);
+  }else{
+   this.revision++;this.errors={};this.error='';
+  }
+ }
  switchTtsProvider(providerId,savedHeaders=[]){
   if(this.page!=='mimo')return;
   const current=this.value.ttsProvider||'mimo';
@@ -175,9 +252,9 @@ class Draft{
   this.revision++;this.errors={};this.error='';
  }
  changes(){const patch={};for(const key of PAGE_KEYS[this.page]||[]){let value=this.value[key];if(typeof this.base[key]==='number'&&typeof value==='string'&&(['speakerThreshold','playbackSpeed'].includes(key)?/^(?:\d+(?:\.\d*)?|\.\d+)$/:/^\d+$/).test(value.trim()))value=Number(value);if(!same(this.base[key],value))patch[key]=clone(value);}return patch;}
- get dirty(){return !!Object.keys(this.changes()).length||this.credential.operation!=='keep'||['llm','mimo'].includes(this.page)&&!same(this.baseHeaders,this.credential.headers);}
+ get dirty(){return !!Object.keys(this.changes()).length||this.credential.operation!=='keep'||!!(this.credential.deleteProviders?.length)||['llm','mimo'].includes(this.page)&&!same(this.baseHeaders,this.credential.headers);}
  reset(){for(const key of PAGE_KEYS[this.page]||[])this.value[key]=clone(DEFAULTS[key]);this.revision++;this.errors={};this.error='';}
 }
 function requestTimeoutMs(settings={}){return ((integer(settings.connectTimeoutSeconds,5,120)??30)+(integer(settings.responseTimeoutSeconds,30,600)??240)+30)*1000;}
-return {VERSION,PROTOCOLS,PROVIDERS,TTS_PROVIDERS,TTS_PROTOCOLS,PRESETS,DEFAULTS,DEFAULT_VOICES,PAGE_KEYS,SPLIT_RULES,ttsProviderMeta,defaultVoicesFor,validPresetFor,clone,same,integer,normalize,validate,validateHeaders,Draft,requestTimeoutMs};
+return {VERSION,PROTOCOLS,PROVIDERS,TTS_PROVIDERS,TTS_PROTOCOLS,PRESETS,DEFAULTS,DEFAULT_VOICES,PAGE_KEYS,SPLIT_RULES,llmProviderMeta,isCustomLlmProvider,ttsProviderMeta,defaultVoicesFor,validPresetFor,clone,same,integer,normalize,validate,validateHeaders,Draft,requestTimeoutMs};
 });

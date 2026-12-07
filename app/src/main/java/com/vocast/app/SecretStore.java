@@ -97,15 +97,17 @@ final class SecretStore {
                 all.put(k, update.getString(k));
             }
         }
-        if (update.has("ttsProviders") && update.optJSONObject("ttsProviders") != null) {
-            JSONObject existing = all.optJSONObject("ttsProviders");
-            if (existing == null) existing = new JSONObject();
-            JSONObject incoming = update.getJSONObject("ttsProviders");
-            for (java.util.Iterator<String> it = incoming.keys(); it.hasNext(); ) {
-                String k = it.next();
-                if (incoming.optJSONObject(k) != null) existing.put(k, incoming.getJSONObject(k));
+        for (String mapKey : new String[]{"llmProviders", "ttsProviders"}) {
+            if (update.has(mapKey) && update.optJSONObject(mapKey) != null) {
+                JSONObject existing = all.optJSONObject(mapKey);
+                if (existing == null) existing = new JSONObject();
+                JSONObject incoming = update.getJSONObject(mapKey);
+                for (java.util.Iterator<String> it = incoming.keys(); it.hasNext(); ) {
+                    String k = it.next();
+                    if (incoming.optJSONObject(k) != null) existing.put(k, incoming.getJSONObject(k));
+                }
+                all.put(mapKey, existing);
             }
-            all.put("ttsProviders", existing);
         }
         replace(all);
     }

@@ -12,8 +12,8 @@ android {
         applicationId 'com.vocast.app'
         minSdk 26
         targetSdk 35
-        versionCode project.hasProperty('bajiaoVersionCode') ? project.property('bajiaoVersionCode').toInteger() : 108
-        versionName project.hasProperty('bajiaoVersionName') ? project.property('bajiaoVersionName').toString() : '0.8.38'
+        versionCode project.hasProperty('bajiaoVersionCode') ? project.property('bajiaoVersionCode').toInteger() : 109
+        versionName project.hasProperty('bajiaoVersionName') ? project.property('bajiaoVersionName').toString() : '0.8.39'
         testInstrumentationRunner 'com.vocast.app.NotificationTestRunner'
     }
 

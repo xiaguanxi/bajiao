@@ -23,9 +23,14 @@ public class MainActivity extends Activity {
     private static final String PROJECT_URL=AppUpdates.PROJECT_URL;
     private WebView web;
     private long appSession;
-    private final ExecutorService executor=Executors.newFixedThreadPool(3);
+    // Must stay >= 2 threads: "load" may wait on initialLoadFuture submitted to fastExecutor.
+    private final ExecutorService fastExecutor=Executors.newFixedThreadPool(2);
+    private final ExecutorService audioExecutor=Executors.newFixedThreadPool(2);
+    private final ExecutorService persistExecutor=Executors.newSingleThreadExecutor();
     private final ExecutorService networkExecutor=Executors.newFixedThreadPool(5);
     private final ExecutorService updateExecutor=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicReference<Future<JSONObject>> initialLoadFuture=new java.util.concurrent.atomic.AtomicReference<>();
+    private volatile byte[] cachedBrandIconBytes;
     private SecretStore vault;private AudioFiles audio;private AtomicFile store;private SnapshotStore snapshots;
     private String pendingId,pickKind,exportFile,pendingNav;
     private ConnectivityManager connectivity;
@@ -33,6 +38,50 @@ public class MainActivity extends Activity {
     private Object backInvokedCallback;
     private final Handler networkHandler=new Handler(Looper.getMainLooper());
     private final Runnable refreshNetwork=this::publishNetworkState;
+    private ExecutorService executorForAction(String action){
+        switch(action){
+            case "checkAppUpdate":return updateExecutor;
+            case "request":
+            case "testModelConfiguration":
+            case "listModels":return networkExecutor;
+            case "saveSnapshot":
+            case "saveState":
+            case "saveCredentials":
+            case "saveModelConfiguration":return persistExecutor;
+            case "saveRawAudio":
+            case "processSpeechAudio":
+            case "truncateRepeatedSpeech":
+            case "saveAudio":
+            case "readAudio":
+            case "mergeAudio":
+            case "audioTimeline":
+            case "silence":
+            case "deleteAudio":
+            case "cleanupAudio":return audioExecutor;
+            default:return fastExecutor;
+        }
+    }
+    private JSONObject loadInitialPayload() throws Exception {
+        JSONObject state=snapshots.loadHeader();
+        try{if(state==null)state=new JSONObject(new String(store.readFully(),StandardCharsets.UTF_8));}catch(FileNotFoundException ignored){}
+        recoverModelSave(state);
+        JSONObject keys=vault.read();
+        JSONObject savedSettings=state==null?null:state.optJSONObject("settings");
+        String activeLlm=ModelSettings.llmProvider(savedSettings);
+        String activeTts=ModelSettings.ttsProvider(savedSettings);
+        android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
+        return new JSONObject()
+            .put("state",state==null?JSONObject.NULL:state)
+            .put("playbackCheckpoint",new PlaybackCheckpoint(getFilesDir()).load())
+            .put("llmConfigured",ModelSettings.llmConfigured(keys,activeLlm))
+            .put("llmKeyConfigured",ModelSettings.llmKeyConfigured(keys,activeLlm))
+            .put("llmHeaders",ModelSettings.llmHeaders(keys,activeLlm))
+            .put("llmProviders",ModelSettings.llmProvidersSummary(keys))
+            .put("ttsConfigured",ModelSettings.ttsConfigured(keys,activeTts))
+            .put("ttsProviders",ModelSettings.ttsProvidersSummary(keys))
+            .put("version",pkg.versionName)
+            .put("versionCode",pkg.versionCode);
+    }
     private String productionNetworkState(){
         try {
             ConnectivityManager cm=getSystemService(ConnectivityManager.class);
@@ -55,6 +104,7 @@ public class MainActivity extends Activity {
     private void forwardNav(String nav){if(web==null||nav==null)return;final String js="window.__applyInitialNav&&window.__applyInitialNav('"+nav.replace("'","")+"')";web.post(()->{if(web!=null)web.evaluateJavascript(js,null);});}
     @Override public void onCreate(Bundle state){super.onCreate(state);appSession=AppSession.open();vault=new SecretStore(this);audio=new AudioFiles(new File(getFilesDir(),"audio")).setCompressedDecoder(new AndroidAudioDecoder());store=new AtomicFile(new File(getFilesDir(),"state.json"));snapshots=new SnapshotStore(getFilesDir());
         if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){try{File f=new File(getFilesDir(),"credentials-import.json");if(f.isFile()){vault.save(new JSONObject(new String(AudioFiles.read(f,100000),StandardCharsets.UTF_8)));if(!f.delete())throw new IOException("Credential import cleanup failed");}}catch(Exception e){android.widget.Toast.makeText(this,"测试配置导入失败",android.widget.Toast.LENGTH_SHORT).show();}}
+        initialLoadFuture.set(fastExecutor.submit(this::loadInitialPayload));
         web=new WebView(this);setContentView(web);applyAppearance(startupDark(),null);WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);settings.setTextZoom(100);
         if((getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)WebView.setWebContentsDebuggingEnabled(true);
         web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}@Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){Uri uri=r.getUrl();if(!"app.bajiao.local".equals(uri.getHost()))return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));String path=uri.getPath();if(path==null||path.contains(".."))return null;if("/brand-icon.png".equals(path))return brandIconResponse();path=path.equals("/")?"index.html":path.substring(1);try{String mime=path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".jpg")?"image/jpeg":path.endsWith(".png")?"image/png":path.endsWith(".woff2")?"font/woff2":"text/html";return new WebResourceResponse(mime,"UTF-8",getAssets().open(path));}catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not found",null,new ByteArrayInputStream(new byte[0]));}}});
@@ -85,7 +135,7 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface public void call(String id,String action,String json){
             if(!id.matches("[a-zA-Z0-9_-]{1,60}"))return;
-            ("checkAppUpdate".equals(action)?updateExecutor:("request".equals(action)||"testModelConfiguration".equals(action)||"listModels".equals(action))?networkExecutor:executor).execute(()->{if(!AppSession.isActive(appSession))return;try{JSONObject p=new JSONObject(json);Object result;
+            executorForAction(action).execute(()->{if(!AppSession.isActive(appSession))return;try{JSONObject p=new JSONObject(json);Object result;
                 switch(action){
                     case "networkState":result=productionNetworkState();break;
                     case "openProject":runOnUiThread(()->openProject(id));return;
@@ -93,7 +143,7 @@ public class MainActivity extends Activity {
                     case "openHelpLink":{String url=HelpLinks.url(p.getString("link"));runOnUiThread(()->openHelpLink(id,url));return;}
                     case "checkAppUpdate":result=checkAppUpdate(p.optBoolean("automatic"));break;
                     case "openAppUpdate":{String url=p.getString("url");if(!AppUpdates.allowedDownload(url))throw new IOException("无效的安装包下载地址");runOnUiThread(()->openAppUpdate(id,url));return;}
-                    case "load":{JSONObject state=snapshots.loadHeader();try{if(state==null)state=new JSONObject(new String(store.readFully(),StandardCharsets.UTF_8));}catch(FileNotFoundException ignored){}recoverModelSave(state);JSONObject keys=vault.read();JSONObject savedSettings=state==null?null:state.optJSONObject("settings");String activeLlm=ModelSettings.llmProvider(savedSettings);String activeTts=ModelSettings.ttsProvider(savedSettings);String nav0=getIntent()!=null?getIntent().getStringExtra("nav"):null;if(nav0==null)nav0=pendingNav;pendingNav=null;result=new JSONObject().put("state",state==null?JSONObject.NULL:state).put("playbackCheckpoint",new PlaybackCheckpoint(getFilesDir()).load()).put("llmConfigured",ModelSettings.llmConfigured(keys,activeLlm)).put("llmKeyConfigured",ModelSettings.llmKeyConfigured(keys,activeLlm)).put("llmHeaders",ModelSettings.llmHeaders(keys,activeLlm)).put("llmProviders",ModelSettings.llmProvidersSummary(keys)).put("ttsConfigured",ModelSettings.ttsConfigured(keys,activeTts)).put("ttsProviders",ModelSettings.ttsProvidersSummary(keys)).put("version",getPackageManager().getPackageInfo(getPackageName(),0).versionName).put("versionCode",getPackageManager().getPackageInfo(getPackageName(),0).versionCode).put("initialNav",nav0==null?JSONObject.NULL:nav0);break;}
+                    case "load":{Future<JSONObject> preloaded=initialLoadFuture.getAndSet(null);JSONObject loaded;if(preloaded!=null){try{loaded=preloaded.get();}catch(ExecutionException ee){Throwable cause=ee.getCause();if(cause instanceof Exception)throw (Exception)cause;throw new IOException(cause);}}else loaded=loadInitialPayload();String nav0=getIntent()!=null?getIntent().getStringExtra("nav"):null;if(nav0==null)nav0=pendingNav;pendingNav=null;loaded.put("initialNav",nav0==null?JSONObject.NULL:nav0);result=loaded;break;}
                     case "decodeBook":{byte[] bytes=importBytes.get(p.getString("token"));if(bytes==null)throw new IOException("导入草稿已过期，请重新选择文件");String encoding=p.optString("encoding",BookImporter.encoding(bytes));if(!Arrays.asList("UTF-8","GB18030","UTF-16").contains(encoding))throw new IOException("请选择 UTF-8、GB18030 或 UTF-16");result=decodedBook(bytes,encoding);break;}
                     case "loadChapter":result=snapshots.loadChapter(p.getString("id"));break;
                     case "saveSnapshot":snapshots.save(p.getString("header"),p.getString("chapters"));result=true;break;
@@ -301,11 +351,25 @@ public class MainActivity extends Activity {
     static class HttpFailure extends Exception{final int status;final boolean retryable;final String code;final Long retryAfterMs;HttpFailure(String m,int s,boolean r){this(m,s,r,"",null);}HttpFailure(String m,int s,boolean r,String c){this(m,s,r,c,null);}HttpFailure(String m,int s,boolean r,String c,Long delay){super(m);status=s;retryable=r;code=c;retryAfterMs=delay;}}
     private String safeError(Exception e){String m=e.getMessage();if(m==null)m="操作失败，请重试";try{JSONObject k=vault.read();m=ModelSettings.redact(m,k);}catch(Exception ignored){}m=m.replaceAll("/data/\\S+","[应用数据文件]");return m.length()>500?m.substring(0,500):m;}
     private void reply(String id,Object result,JSONObject error){try{JSONObject value=new JSONObject().put("id",id).put("result",result==null?JSONObject.NULL:result).put("error",error==null?JSONObject.NULL:error);runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.nativeResult("+value+")",null);});}catch(Exception ignored){}}
+    @android.annotation.SuppressLint("ResourceType")
     private WebResourceResponse brandIconResponse(){
-        android.graphics.drawable.BitmapDrawable drawable=(android.graphics.drawable.BitmapDrawable)getResources().getDrawable(R.drawable.bajiao_icon,getTheme());
-        ByteArrayOutputStream output=new ByteArrayOutputStream();
-        drawable.getBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,output);
-        return new WebResourceResponse("image/png",null,new ByteArrayInputStream(output.toByteArray()));
+        byte[] bytes=cachedBrandIconBytes;
+        if(bytes==null){
+            try(InputStream in=getResources().openRawResource(R.drawable.bajiao_icon)){
+                byte[] raw=AudioFiles.read(in,2*1024*1024);
+                if(raw.length>=8&&(raw[0]&0xFF)==0x89&&raw[1]=='P'&&raw[2]=='N'&&raw[3]=='G'&&raw[4]==0x0D&&raw[5]==0x0A&&raw[6]==0x1A&&raw[7]==0x0A){
+                    bytes=raw;
+                }
+            }catch(Exception ignored){}
+            if(bytes==null){
+                android.graphics.drawable.BitmapDrawable drawable=(android.graphics.drawable.BitmapDrawable)getResources().getDrawable(R.drawable.bajiao_icon,getTheme());
+                ByteArrayOutputStream output=new ByteArrayOutputStream();
+                drawable.getBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,output);
+                bytes=output.toByteArray();
+            }
+            cachedBrandIconBytes=bytes;
+        }
+        return new WebResourceResponse("image/png",null,new ByteArrayInputStream(bytes));
     }
     private JSONObject checkAppUpdate(boolean automatic)throws Exception{
         android.content.SharedPreferences preferences=getSharedPreferences("app-updates",MODE_PRIVATE);
@@ -348,7 +412,7 @@ public class MainActivity extends Activity {
     private void export(String id,JSONObject p){if(pendingId!=null){reply(id,null,error("请先完成当前文件操作"));return;}pendingId=id;exportFile=p.optString("id");Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/wav").putExtra(Intent.EXTRA_TITLE,p.optString("name","芭蕉")+".wav");startActivityForResult(i,101);}
     static JSONObject decodedBook(byte[] bytes,String encoding)throws Exception{String text=BookImporter.text(bytes,encoding);int damaged=0,first=-1;for(int i=0;i<text.length();i++)if(text.charAt(i)=='\ufffd'){damaged++;if(first<0)first=i;}return new JSONObject().put("text",text).put("encoding",encoding).put("damagedCount",damaged).put("firstDamagedAt",first).put("encodingConfidence",damaged==0?"高":damaged<=Math.max(1,text.length()/200)?"存在少量损坏字节":"低");}
     static JSONObject error(String m){try{return new JSONObject().put("message",m);}catch(Exception e){return new JSONObject();}}
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=100&&request!=101)return;String id=pendingId;pendingId=null;if(id==null)return;if(result!=RESULT_OK||data==null){reply(id,request==100?new JSONArray():false,null);return;}final String kind=pickKind,export=exportFile;executor.execute(()->{try{if(request==101){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("无法写入目标文件");try(InputStream in=new FileInputStream(audio.get(export))){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}reply(id,true,null);return;}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=100&&request!=101)return;String id=pendingId;pendingId=null;if(id==null)return;if(result!=RESULT_OK||data==null){reply(id,request==100?new JSONArray():false,null);return;}final String kind=pickKind,export=exportFile;ExecutorService ioExecutor=(request==101||"voice".equals(kind))?audioExecutor:fastExecutor;ioExecutor.execute(()->{try{if(request==101){try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("无法写入目标文件");try(InputStream in=new FileInputStream(audio.get(export))){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}}reply(id,true,null);return;}
             List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int j=0;j<data.getClipData().getItemCount();j++)uris.add(data.getClipData().getItemAt(j).getUri());}else if(data.getData()!=null)uris.add(data.getData());JSONArray files=new JSONArray();for(Uri uri:uris){String name="导入文件";try(Cursor cur=getContentResolver().query(uri,null,null,null,null)){if(cur!=null&&cur.moveToFirst()){int c=cur.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(c>=0)name=cur.getString(c);}}try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取文件");byte[] bytes=AudioFiles.read(in,kind.equals("voice")?7500000:40*1024*1024);if(kind.equals("voice")){String ext=name.toLowerCase(Locale.ROOT).endsWith(".mp3")?"mp3":"wav";if(ext.equals("mp3"))validateMp3Reference(bytes);JSONObject f=audio.save(bytes,ext);f.put("name",name);files.put(f);}else{try{JSONObject f;if(name.toLowerCase(Locale.ROOT).endsWith(".epub"))f=new JSONObject().put("text",BookImporter.epub(bytes));else{String token=UUID.randomUUID().toString();importBytes.clear();importBytes.put(token,bytes);f=decodedBook(bytes,BookImporter.encoding(bytes)).put("token",token);}files.put(f.put("name",name));}catch(Exception bookError){files.put(new JSONObject().put("name",name).put("text","").put("error",safeError(bookError)).put("code","BOOK_IMPORT_FAILED"));}}}}reply(id,files,null);
         }catch(Exception e){reply(id,null,error(safeError(e)));}});}
     private void validateMp3Reference(byte[] bytes) throws Exception {
@@ -363,5 +427,5 @@ public class MainActivity extends Activity {
     private void handleBackPress(){if(web==null){moveTaskToBack(true);return;}web.evaluateJavascript("Boolean(window.appBack&&window.appBack())",value->{if(!"true".equals(value))moveTaskToBack(true);});}
     @Override public void onBackPressed(){handleBackPress();}
     @Override protected void onStop(){super.onStop();PlaybackService.checkpointNow();if(web!=null)web.evaluateJavascript("window.appBackground&&window.appBackground()",null);}
-    @Override protected void onDestroy(){if(Build.VERSION.SDK_INT>=33&&backInvokedCallback instanceof android.window.OnBackInvokedCallback){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback)backInvokedCallback);backInvokedCallback=null;}AppNotifications.close(this,appSession);super.onDestroy();networkHandler.removeCallbacks(refreshNetwork);if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);if(!AppSession.isActive(AppSession.current()))PlaybackService.setEventListener(null);if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}networkExecutor.shutdownNow();updateExecutor.shutdownNow();executor.shutdown();}
+    @Override protected void onDestroy(){if(Build.VERSION.SDK_INT>=33&&backInvokedCallback instanceof android.window.OnBackInvokedCallback){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback)backInvokedCallback);backInvokedCallback=null;}AppNotifications.close(this,appSession);super.onDestroy();networkHandler.removeCallbacks(refreshNetwork);if(connectivity!=null&&networkCallback!=null)connectivity.unregisterNetworkCallback(networkCallback);if(!AppSession.isActive(AppSession.current()))PlaybackService.setEventListener(null);if(web!=null){web.removeJavascriptInterface("Native");web.destroy();web=null;}networkExecutor.shutdownNow();updateExecutor.shutdownNow();fastExecutor.shutdown();audioExecutor.shutdown();persistExecutor.shutdown();}
 }

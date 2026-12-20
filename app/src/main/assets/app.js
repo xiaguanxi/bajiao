@@ -841,7 +841,7 @@ function retainTranscript(previous,next){
   }
   incoming.replaceWith(row);
  }
- previous.replaceChildren(...(cursor?[cursor,...next.children]:next.children));return previous;
+ previous.replaceChildren(...(cursor?[cursor,...next.children]:next.children));previous._lineCache=null;transcriptLayoutVersion++;return previous;
 }
 function syncTranscriptCursor(panel,best,instant=false){
  if(!panel)return;
@@ -997,7 +997,38 @@ function segmentQualityControls(b,c,s,showControls=true){
   (contentRejected?'':pending?'<p class="vc-sub">已追加重试 '+Number(draft?.retryAttempts??draft?.qualityAttempts??s.qualityAttempts??0)+' 次，仍需人工处理。</p>':'')+
   (s.retryError?'<p class="vc-sub">重新合成失败：'+E(s.retryError)+'</p>':'')+controls;
 }
-function render(){if(!engine||taskDrag)return;if(page==='listen'&&seekDragging){seekRenderPending=true;return;}if(page==='detail'&&catalogSheet?.interacting&&!hasModal()&&!productionDialogClose){catalogRenderPending=true;return;}const panelScroll=document.getElementById('segment-panel-scroll');if(panelScroll&&segmentPanel)segmentPanel.scroll=panelScroll.scrollTop;const context=page==='detail'?['detail',bookId].join('|'):[page,bookId,chapterId,voiceId,roleName].join('|');const keepForm=lastRenderedContext===context,fromListening=lastRenderedContext?.startsWith('listen|'),readingFocusRequested=pendingSeg!=null;if(!keepForm)readingPlaybackEntry++;const catalogAnchor=keepForm&&page==='detail'?captureCatalogAnchor():null;const enteringCatalog=page==='detail'&&!keepForm;const formDraft=keepForm?Array.from(document.querySelectorAll('#screen input[id]:not([type=range]):not([type=hidden]), #screen textarea[id]')).map(el=>({id:el.id,value:el.value,preserveValue:!settingsUI?.isPage(page)&&(!el.hasAttribute('data-tts-prompt')||el.value!==el.defaultValue),checked:el.checked,focused:el===document.activeElement,start:el.selectionStart,end:el.selectionEnd})):[];lastRenderedContext=context;const state=engine.state;if(bookId){const b=state.books.find(b=>b.id===bookId);selected=b?selected.filter(id=>b.chapters.some(c=>c.id===id)):[];}const autoMode=state.settings?.voiceAdoptionMode==='auto';let h='';
+let bgRenderRaf=0,bgRenderTimer=0,bgRenderDirty=false,lastBgRenderAt=0;
+function cancelPendingBackgroundRender(){
+  if(bgRenderRaf&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(bgRenderRaf);
+  bgRenderRaf=0;
+  if(bgRenderTimer)clearTimeout(bgRenderTimer);
+  bgRenderTimer=0;
+}
+function flushBackgroundRender(){
+  cancelPendingBackgroundRender();
+  bgRenderDirty=false;
+  lastBgRenderAt=performance.now?performance.now():Date.now();
+  if(!engine)return;
+  if(page==='listen'){try{if(renderedListenSignature!==listenSignature())render();refreshListenNav();}catch(e){}}
+  else if(!settingsUI?.isPage(page)&&!['llm','mimo','design','voicedetail','editseg','voiceimport','policy','voicepolicy','productionpolicy','importpolicy','quality'].includes(page)){try{render();}catch(err){page='shelf';try{render();}catch(e2){toast(err.message||'页面渲染失败');}}}
+}
+function scheduleBackgroundRender(){
+  if(document.hidden){bgRenderDirty=true;cancelPendingBackgroundRender();return;}
+  const producing=!!engine?.state?.tasks?.some(t=>t.status==='running');
+  if(!producing){flushBackgroundRender();return;}
+  const now=performance.now?performance.now():Date.now();
+  const gap=80,elapsed=now-lastBgRenderAt;
+  if(elapsed>=gap){
+    if(typeof requestAnimationFrame==='function'){
+      if(!bgRenderRaf)bgRenderRaf=requestAnimationFrame(flushBackgroundRender);
+    }else flushBackgroundRender();
+    return;
+  }
+  if(!bgRenderTimer&&!bgRenderRaf){
+    bgRenderTimer=setTimeout(()=>{bgRenderTimer=0;if(document.hidden){bgRenderDirty=true;return;}if(typeof requestAnimationFrame==='function')bgRenderRaf=requestAnimationFrame(flushBackgroundRender);else flushBackgroundRender();},Math.max(16,Math.ceil(gap-elapsed)));
+  }
+}
+function render(){cancelPendingBackgroundRender();bgRenderDirty=false;if(!engine||taskDrag)return;if(page==='listen'&&seekDragging){seekRenderPending=true;return;}if(page==='detail'&&catalogSheet?.interacting&&!hasModal()&&!productionDialogClose){catalogRenderPending=true;return;}const panelScroll=document.getElementById('segment-panel-scroll');if(panelScroll&&segmentPanel)segmentPanel.scroll=panelScroll.scrollTop;const context=page==='detail'?['detail',bookId].join('|'):[page,bookId,chapterId,voiceId,roleName].join('|');const keepForm=lastRenderedContext===context,fromListening=lastRenderedContext?.startsWith('listen|'),readingFocusRequested=pendingSeg!=null;if(!keepForm)readingPlaybackEntry++;const catalogAnchor=keepForm&&page==='detail'?captureCatalogAnchor():null;const enteringCatalog=page==='detail'&&!keepForm;const formDraft=keepForm?Array.from(document.querySelectorAll('#screen input[id]:not([type=range]):not([type=hidden]), #screen textarea[id]')).map(el=>({id:el.id,value:el.value,preserveValue:!settingsUI?.isPage(page)&&(!el.hasAttribute('data-tts-prompt')||el.value!==el.defaultValue),checked:el.checked,focused:el===document.activeElement,start:el.selectionStart,end:el.selectionEnd})):[];lastRenderedContext=context;const state=engine.state;if(bookId){const b=state.books.find(b=>b.id===bookId);selected=b?selected.filter(id=>b.chapters.some(c=>c.id===id)):[];}const autoMode=state.settings?.voiceAdoptionMode==='auto';let h='';
 if(page==='design'&&designJob?.result&&designJob.bookId===bookId&&designJob.roleName===roleName&&!candidate)candidate=designJob.result;
 switch(page){
 case 'shelf':{let resumeBanner='';if(engine?.state?.lastPlayback){const lp=engine.state.lastPlayback;const rb=engine.state.books.find(b=>b.id===lp.bookId);const rc=rb?.chapters.find(c=>c.id===lp.chapterId&&(c.audio||c.segmentCount||(c.segments||[]).some(s=>s.audio&&s.audio!=='skip')));if(rb&&rc){const listened=rc.duration>0?Math.min(100,Math.round((Number(lp.position)||0)/(rc.duration*10))):0;resumeBanner=`<div class="vc-resume-banner"><div class="vc-resume-thumb" aria-hidden="true">${coverEl(rb)}</div><div class="vc-resume-info"><small>上次听至 · ${E(rb.name)}</small><strong>${E(rc.title)}</strong>${listened?`<i class="vc-resume-bar" role="progressbar" aria-label="本章已听 ${listened}%" aria-valuenow="${listened}" aria-valuemin="0" aria-valuemax="100"><i style="width:${listened}%"></i></i>`:''}</div><button class="vc-btn primary" data-act="resumebook:${rb.id}:${rc.id}">${I('play')} 继续收听</button></div>`;}}h=shelfHeader(state)+(!configured.llmConfigured||!configured.ttsConfigured?`<div class="vc-note">开始制作前，先配置语言模型与语音引擎。${L('配置模型 →','go:models')}</div>`:'')+resumeBanner+(state.books.length?`<div class="vc-covers">${state.books.map(b=>shelfMulti?`<button class="vc-book vc-book-select ${shelfSelected.includes(b.id)?'is-selected':''}" data-act="book:${b.id}" aria-pressed="${shelfSelected.includes(b.id)}" aria-label="选择${E(b.name)}">${coverEl(b)}<span class="vc-book-check" aria-hidden="true">${shelfSelected.includes(b.id)?I('check'):''}</span><h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`:`<button class="vc-book" data-act="book:${b.id}">${coverEl(b)}<h3>${E(b.name)}</h3><small>${b.chapters.length} 章 · ${b.chapters.filter(c=>c.audio).length} 章可听</small></button>`).join('')}</div>`:`<div class="empty">${I('book-open')}<h3>你的第一本有声书</h3><p class="vc-sub">导入 TXT / EPUB，或先体验示例小说。</p>${B('导入小说','importbook')}<p>${L('添加示例文本','samplebook')}</p></div>`);break;}
@@ -1784,30 +1815,66 @@ function syncDisplayedPlayback(p,forceFollow=false){
   if (panel) {
     const space=Math.max(0,Math.floor(panel.clientHeight/2)-30)+'px';
     if(panel.style.paddingTop!==space){listenProgScrollUntil=Date.now()+120;panel.style.paddingTop=space;panel.style.paddingBottom=space;transcriptLayoutVersion++;}
-    const lines = Array.from(panel.querySelectorAll('.vc-transcript-line'));
+    let cache=panel._lineCache;
+    if(!cache||panel._lineCacheVer!==transcriptLayoutVersion){
+      const all=Array.from(panel.querySelectorAll('.vc-transcript-line'));
+      const audible=[],bySeg=new Map();
+      let activeEl=null;
+      for(let i=0;i<all.length;i++){
+        const el=all[i],st=parseInt(el.dataset.start||'0',10),en=parseInt(el.dataset.end||'0',10);
+        if(el.dataset.segstream!=null)bySeg.set(el.dataset.segstream,el);
+        if(en>st)audible.push({el,st,en});
+        if(!activeEl&&el.classList.contains('active'))activeEl=el;
+      }
+      cache={all,audible,bySeg,activeEl,lastIdx:-1};
+      panel._lineCache=cache;panel._lineCacheVer=transcriptLayoutVersion;
+    }
+    const lines=cache.all;
     const holding=Date.now()<listenUserHoldUntil;
     let best = null;
     if (streamActive && lines.length) {
-      best = panel.querySelector('[data-segstream="'+streamState.segId+'"]');
+      best = cache.bySeg.get(String(streamState.segId)) || null;
     }
     if (active && lines.length && !best) {
-      for (const line of lines) {
-        const st = parseInt(line.dataset.start || '0', 10);
-        const en = parseInt(line.dataset.end || '0', 10);
-        if (en > st && position >= st && position < en) { best = line; break; }
-      }
-      if (!best) {
-        const audible = lines.filter(l => parseInt(l.dataset.end || '0', 10) > parseInt(l.dataset.start || '0', 10));
-        const pool = audible.length ? audible : lines;
-        best = pool[0];
-        for (const l of pool) {
-          if (parseInt(l.dataset.start || '0', 10) <= position) best = l;
+      const audible=cache.audible;
+      if(audible.length){
+        let hit=-1;
+        const prev=cache.lastIdx;
+        if(prev>=0&&prev<audible.length&&position>=audible[prev].st&&position<audible[prev].en)hit=prev;
+        else if(prev+1>=0&&prev+1<audible.length&&position>=audible[prev+1].st&&position<audible[prev+1].en)hit=prev+1;
+        else{
+          let lo=0,hi=audible.length-1;
+          while(lo<=hi){
+            const mid=(lo+hi)>>1,item=audible[mid];
+            if(position<item.st)hi=mid-1;
+            else if(position>=item.en)lo=mid+1;
+            else{hit=mid;break;}
+          }
+        }
+        if(hit>=0){cache.lastIdx=hit;best=audible[hit].el;}
+        else{
+          let lo=0,hi=audible.length-1,ans=0;
+          while(lo<=hi){
+            const mid=(lo+hi)>>1;
+            if(audible[mid].st<=position){ans=mid;lo=mid+1;}
+            else hi=mid-1;
+          }
+          cache.lastIdx=ans;best=audible[ans].el;
+        }
+      }else{
+        best=lines[0];
+        for(let i=0;i<lines.length;i++){
+          if(parseInt(lines[i].dataset.start||'0',10)<=position)best=lines[i];
           else break;
         }
       }
     }
-    if(holding)best=lines.find(line=>line.classList.contains('active'))||null;
-    else for(const line of lines){const selected=line===best;if(line.classList.contains('active')!==selected)line.classList.toggle('active',selected);}
+    if(holding){best=(cache.activeEl&&cache.activeEl.isConnected)?cache.activeEl:(lines.find(line=>line.classList.contains('active'))||null);}
+    else if(cache.activeEl!==best){
+      if(cache.activeEl)cache.activeEl.classList.remove('active');
+      if(best)best.classList.add('active');
+      cache.activeEl=best;
+    }
     const prevKey = String(lastActiveStart || '');
     const key = best ? (streamActive?'segment:'+streamState.segId:'time:'+best.dataset.start) : '';
     const nowMs = Date.now();
@@ -1920,7 +1987,7 @@ window.onNativePlaybackAction=async(act,val,sourceAudioId)=>{
   if(['play','pause','stop','completion','streamseek','streamskip'].includes(act)&&sourceAudioId&&playingId&&sourceAudioId!==playingId)return;
   if(act==='streamseek'||act==='streamskip'){playbackPrompts?.cancel();await seekStreamFromSystem(val||0,act==='streamskip');return;}
   if(['pause','stop'].includes(act))saveCurrentPlayback().then(()=>engine.persist()).catch(()=>{});
-  if(['play','pause','stop','seek','next','prev'].includes(act))playbackPrompts?.cancel();
+  if(['play','pause','stop','seek','next','prev'].includes(act)){playbackPrompts?.cancel();lastPlaybackPollAt=0;}
   if(act==='play'){setProductionWaitPaused(false);continueProductionPlayback();}
   if(['pause','stop'].includes(act))setProductionWaitPaused(true);
   const navigation=['completion','next','prev'].includes(act);
@@ -2341,8 +2408,13 @@ window.addEventListener('scroll',event=>{try{
  top.inert=__slimOffset>=height;
 }catch(e){}},{passive:true});
 let playbackPollBusy=false,lastPlaybackPollAt=0,lastProgressSavedAt=0;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastPlaybackPollAt=0;if(bgRenderDirty)flushBackgroundRender();}});
 setInterval(async()=>{
-  if(playbackPollBusy||playbackTransitioning>0||Date.now()-lastPlaybackPollAt<(['listen','raw','annotated'].includes(page)?90:950))return;
+  if(document.hidden||playbackPollBusy||playbackTransitioning>0)return;
+  const activeListen=['listen','raw','annotated'].includes(page);
+  const isIdle=!!(miniPlayingState&&!miniPlayingState.playing&&!pendingPlay&&!streamState?.waiting&&!waitingForNextChapterId);
+  const pollGap=activeListen?(isIdle?800:95):950;
+  if(Date.now()-lastPlaybackPollAt<pollGap)return;
   playbackPollBusy=true;lastPlaybackPollAt=Date.now();
   try{
     const revision=playbackRevision;
@@ -2446,8 +2518,7 @@ engine.onChange(()=>{
   playbackPrompts?.reconcile();
   syncProductionStatus().catch(()=>{});
   continueProductionPlayback();
-  for(const t of engine.state.tasks){if(['failed','waiting'].includes(t.status)&&lastStatus.get(t.id)!==t.status){const isFail=t.status==='failed';let bName='书籍',cTitle='';try{bName=engine.book(t.bookId)?.name||'书籍';}catch(e){}try{cTitle=engine.chapter(t.bookId,t.chapterId)?.title||'';}catch(e){}if(isFail&&page==='tasks'&&taskTab==='active')taskTab='failed';const title=isFail?'芭蕉 · 制作失败':'芭蕉 · 制作待确认';const msg=bName+' · '+cTitle+'：'+(t.message||(isFail?'遇到问题':'需要处理确认'));toast(cleanErr(t.message)||title);device.call('notify',{channel:'production',title,message:cleanErr(msg),type:isFail?'error':'info'}).catch(()=>{});}lastStatus.set(t.id,t.status);}if(page==='listen'){try{if(renderedListenSignature!==listenSignature())render();refreshListenNav();}catch(e){}}
-else if(!settingsUI?.isPage(page)&&!['llm','mimo','design','voicedetail','editseg','voiceimport','policy','voicepolicy','productionpolicy','importpolicy','quality'].includes(page)){try{render();}catch(err){page='shelf';try{render();}catch(e2){toast(err.message||'页面渲染失败');}}}});try{render();}catch(err){page='shelf';try{render();}catch(e2){toast(err.message||'页面渲染失败');}}}).catch(e=>{$('#screen').innerHTML=`<main class="vc-main"><h1>无法读取书库</h1><p>${E(e.message)}</p><p style="margin-top:12px"><button class="vc-btn primary" data-act="reload">重新加载</button></p></main>`;});
+  for(const t of engine.state.tasks){if(['failed','waiting'].includes(t.status)&&lastStatus.get(t.id)!==t.status){const isFail=t.status==='failed';let bName='书籍',cTitle='';try{bName=engine.book(t.bookId)?.name||'书籍';}catch(e){}try{cTitle=engine.chapter(t.bookId,t.chapterId)?.title||'';}catch(e){}if(isFail&&page==='tasks'&&taskTab==='active')taskTab='failed';const title=isFail?'芭蕉 · 制作失败':'芭蕉 · 制作待确认';const msg=bName+' · '+cTitle+'：'+(t.message||(isFail?'遇到问题':'需要处理确认'));toast(cleanErr(t.message)||title);device.call('notify',{channel:'production',title,message:cleanErr(msg),type:isFail?'error':'info'}).catch(()=>{});}lastStatus.set(t.id,t.status);}scheduleBackgroundRender();});try{render();}catch(err){page='shelf';try{render();}catch(e2){toast(err.message||'页面渲染失败');}}}).catch(e=>{$('#screen').innerHTML=`<main class="vc-main"><h1>无法读取书库</h1><p>${E(e.message)}</p><p style="margin-top:12px"><button class="vc-btn primary" data-act="reload">重新加载</button></p></main>`;});
 })();
 
 

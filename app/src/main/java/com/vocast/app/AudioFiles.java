@@ -430,7 +430,7 @@ final class AudioFiles {
         if(pauses!=null){if(pauses.length!=ids.size())throw new Exception("停顿参数数量不匹配");for(int p:pauses)if(p<0||p>2000)throw new Exception("停顿参数越界");}
         File temp=File.createTempFile("merge-",".tmp",dir);byte[] fmt=null;long total=0,added=0;int pad=0,previousTail=0;JSONArray parts=new JSONArray();
         try{
-            try(RandomAccessFile out=new RandomAccessFile(temp,"rw")){
+            try(BufferedOutputStream out=new BufferedOutputStream(new FileOutputStream(temp),65536)){
                 for(int i=0;i<ids.size();i++){
                     Wave w=parse(read(get(ids.get(i)),64*1024*1024));
                     if(fmt==null){
@@ -456,11 +456,15 @@ final class AudioFiles {
                     previousTail=next==0?0:quietFrames(w,false,next,master);
                 }
                 if(total%2!=0)out.write(0); // RIFF data padding is not part of the PCM duration.
-                out.seek(4);out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt((int)(out.length()-8)).array());
-                out.seek(24+fmt.length+pad);out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt((int)total).array());out.getFD().sync();
+                out.flush();
+            }
+            try(RandomAccessFile patch=new RandomAccessFile(temp,"rw")){
+                patch.seek(4);patch.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt((int)(patch.length()-8)).array());
+                patch.seek(24+fmt.length+pad);patch.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt((int)total).array());
+                patch.getFD().sync();
             }
             MessageDigest digest=MessageDigest.getInstance("SHA-256");
-            try(InputStream in=new FileInputStream(temp)){byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)digest.update(buf,0,n);}
+            try(InputStream in=new FileInputStream(temp)){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)digest.update(buf,0,n);}
             StringBuilder name=new StringBuilder();for(byte b:digest.digest())name.append(String.format(Locale.ROOT,"%02x",b));name.append(".wav");
             File target=new File(dir,name.toString());long size=temp.length();if(!target.exists()&&!temp.renameTo(target))throw new IOException("章节音频保存失败");
             int byteRate=ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN).getInt(8);
